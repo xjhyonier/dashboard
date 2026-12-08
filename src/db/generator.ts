@@ -999,6 +999,47 @@ export function generateAllData(): GeneratedData {
     })
   })
 
+  // Demo 数据：当前月「周期性检查 / 专项检查」任务，保证「检查任务统计」默认月视图有数据
+  const demoNow = new Date()
+  const demoYear = demoNow.getFullYear()
+  const demoMonth = demoNow.getMonth() + 1
+  const demoMonthStr = `${demoYear}-${String(demoMonth).padStart(2, '0')}`
+  const demoStartDate = `${demoMonthStr}-01`
+  const demoEndDate = `${demoMonthStr}-28`
+  const demoTaskDefs = [
+    { id: 'task-demo-periodic-1', name: `${demoYear}年${demoMonth}月重点企业周期性检查`, type: '日常检查' as const, creator: '系统', offset: 0, count: 36, hazard: 18, major: 3 },
+    { id: 'task-demo-periodic-2', name: `${demoYear}年${demoMonth}月一般风险企业周期性检查`, type: '日常检查' as const, creator: '系统', offset: 40, count: 52, hazard: 24, major: 2 },
+    { id: 'task-demo-periodic-3', name: `${demoYear}年${demoMonth}月低风险企业周期性抽查`, type: '日常检查' as const, creator: TASK_CREATORS[0], offset: 100, count: 45, hazard: 12, major: 1 },
+    { id: 'task-demo-special-1', name: `${demoYear}年${demoMonth}月消防安全专项检查`, type: '专项检查' as const, creator: TASK_CREATORS[1], offset: 160, count: 48, hazard: 31, major: 5 },
+    { id: 'task-demo-special-2', name: `${demoYear}年${demoMonth}月危化品使用专项检查`, type: '专项检查' as const, creator: TASK_CREATORS[2], offset: 220, count: 28, hazard: 22, major: 4 },
+    { id: 'task-demo-special-3', name: `${demoYear}年${demoMonth}月粉尘涉爆专项检查`, type: '专项检查' as const, creator: TASK_CREATORS[3], offset: 260, count: 33, hazard: 19, major: 3 },
+  ]
+  demoTaskDefs.forEach(def => {
+    const relatedEnterprises = enterprises.slice(def.offset, def.offset + def.count)
+    const totalCount = relatedEnterprises.length
+    const completedCount = Math.floor(totalCount * (0.55 + Math.random() * 0.35))
+    tasks.push({
+      id: def.id,
+      name: def.name,
+      type: def.type,
+      publish_unit: '良渚街道',
+      target: '企业',
+      total_count: totalCount,
+      completed_count: completedCount,
+      completion_rate: Math.round((completedCount / totalCount) * 100),
+      creator: def.creator,
+      start_date: demoStartDate,
+      end_date: demoEndDate,
+      status: '进行中',
+      risk_level: '一般' as RiskLevel,
+      enterprise_ids: relatedEnterprises.map(e => e.id),
+      hazard_count: def.hazard,
+      major_hazard_count: def.major,
+      rectified_count: Math.round(def.hazard * 0.65),
+      created_at: demoStartDate,
+    })
+  })
+
   return {
     workGroups,
     governmentMembers,

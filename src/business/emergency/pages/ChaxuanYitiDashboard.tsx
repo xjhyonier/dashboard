@@ -313,7 +313,7 @@ export function ChaxuanYitiDashboard() {
 
   return (
     <PageShell>
-      <PageHeader title="查宣一体" />
+      <PageHeader title="查宣一体专项" />
 
       {/* 置顶时间筛选 */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16, flexWrap: 'wrap', position: 'sticky', top: 0, zIndex: 40, background: '#F9FAFB', padding: '6px 0' }}>

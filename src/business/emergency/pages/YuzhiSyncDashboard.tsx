@@ -77,7 +77,7 @@ export function YuzhiSyncDashboard() {
   return (
     <PageShell>
       <PageHeader
-        title="三方同步任务看板"
+        title="三方同步任务分析"
       />
 
       {/* 时间筛选 */}

@@ -171,7 +171,7 @@ function GroupedBarChart({ title, series, unit = '处' }: GroupedBarChartProps) 
 
 // ==================== 隐患数量趋势 ====================
 
-export function HazardTrendChart({ filterTeam, filterExpert, filterEnterprise, filterIndustry }: any) {
+export function HazardTrendChart({ filterTeam, filterExpert, filterEnterprise, filterIndustry, levelFilter }: any) {
   const [hazards, setHazards] = useState<Hazard[]>([])
   const [loading, setLoading] = useState(true)
 
@@ -194,11 +194,13 @@ export function HazardTrendChart({ filterTeam, filterExpert, filterEnterprise, f
         if (filterExpert && filterExpert !== 'all' && h.expert_name !== filterExpert) return false
         if (filterEnterprise && filterEnterprise !== 'all' && h.enterprise_id !== filterEnterprise) return false
         if (filterIndustry && filterIndustry !== 'all' && h.enterprise_industry !== filterIndustry) return false
+        // 隐患等级筛选（检查及隐患数据页新增）：h.level 值为「重大隐患」/「一般隐患」
+        if (levelFilter && levelFilter !== 'all' && h.level !== levelFilter) return false
         return true
       })
       return { label: m.label, value: list.length }
     })
-  }, [hazards, filterTeam, filterExpert, filterEnterprise, filterIndustry])
+  }, [hazards, filterTeam, filterExpert, filterEnterprise, filterIndustry, levelFilter])
 
   if (loading) return <div style={{ padding: 20, color: '#6B7280' }}>加载中...</div>
 
@@ -356,7 +358,7 @@ export function ExpertTodoTrendChart({ filterTeam, filterExpert, filterEnterpris
 
   if (loading) return <div style={{ padding: 20, color: '#6B7280' }}>加载中...</div>
 
-  return <GroupedBarChart title="近一年日常监管数据统计" series={series} unit="" />
+  return <GroupedBarChart title="近一年待办推送数据统计" series={series} unit="" />
 }
 
 // ==================== 汇总展示 ====================

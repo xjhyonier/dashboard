@@ -41,7 +41,107 @@ const SOURCE_CONFIG: Record<string, { label: string; color: string }> = {
   其他:    { label: '其他', color: '#6B7280' },
 }
 
-export function HazardDimension({ dateRange, riskLevel, timeRange, selectedKpi, setSelectedKpi, navigateParams }: HazardDimensionProps) {
+// 通用分页控件（隐患明细列表 / 责任主体维度隐患统计共用）
+function PaginationControls({
+  currentPage,
+  totalPages,
+  totalRows,
+  onPageChange,
+}: {
+  currentPage: number
+  totalPages: number
+  totalRows: number
+  onPageChange: (page: number | ((prev: number) => number)) => void
+}) {
+  return (
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 16, padding: '8px 0' }}>
+      <div style={{ fontSize: 12, color: '#6B7280' }}>
+        共 {totalRows} 条，当前第 {currentPage} / {totalPages} 页
+      </div>
+      <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+        <button
+          onClick={() => onPageChange(1)}
+          disabled={currentPage === 1}
+          style={{
+            padding: '4px 8px', border: '1px solid #D1D5DB', borderRadius: 4,
+            background: currentPage === 1 ? '#F3F4F6' : 'white',
+            color: currentPage === 1 ? '#9CA3AF' : '#374151',
+            cursor: currentPage === 1 ? 'not-allowed' : 'pointer', fontSize: 12,
+          }}
+        >
+          首页
+        </button>
+        <button
+          onClick={() => onPageChange(p => Math.max(1, p - 1))}
+          disabled={currentPage === 1}
+          style={{
+            padding: '4px 8px', border: '1px solid #D1D5DB', borderRadius: 4,
+            background: currentPage === 1 ? '#F3F4F6' : 'white',
+            color: currentPage === 1 ? '#9CA3AF' : '#374151',
+            cursor: currentPage === 1 ? 'not-allowed' : 'pointer', fontSize: 12,
+          }}
+        >
+          上一页
+        </button>
+        {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
+          let pageNum: number
+          if (totalPages <= 5) {
+            pageNum = i + 1
+          } else if (currentPage <= 3) {
+            pageNum = i + 1
+          } else if (currentPage >= totalPages - 2) {
+            pageNum = totalPages - 4 + i
+          } else {
+            pageNum = currentPage - 2 + i
+          }
+          return (
+            <button
+              key={pageNum}
+              onClick={() => onPageChange(pageNum)}
+              style={{
+                padding: '4px 10px', border: '1px solid',
+                borderColor: currentPage === pageNum ? '#4F46E5' : '#D1D5DB',
+                borderRadius: 4,
+                background: currentPage === pageNum ? '#EEF2FF' : 'white',
+                color: currentPage === pageNum ? '#4F46E5' : '#374151',
+                cursor: 'pointer', fontSize: 12,
+                fontWeight: currentPage === pageNum ? 600 : 400,
+              }}
+            >
+              {pageNum}
+            </button>
+          )
+        })}
+        <button
+          onClick={() => onPageChange(p => Math.min(totalPages, p + 1))}
+          disabled={currentPage === totalPages}
+          style={{
+            padding: '4px 8px', border: '1px solid #D1D5DB', borderRadius: 4,
+            background: currentPage === totalPages ? '#F3F4F6' : 'white',
+            color: currentPage === totalPages ? '#9CA3AF' : '#374151',
+            cursor: currentPage === totalPages ? 'not-allowed' : 'pointer', fontSize: 12,
+          }}
+        >
+          下一页
+        </button>
+        <button
+          onClick={() => onPageChange(totalPages)}
+          disabled={currentPage === totalPages}
+          style={{
+            padding: '4px 8px', border: '1px solid #D1D5DB', borderRadius: 4,
+            background: currentPage === totalPages ? '#F3F4F6' : 'white',
+            color: currentPage === totalPages ? '#9CA3AF' : '#374151',
+            cursor: currentPage === totalPages ? 'not-allowed' : 'pointer', fontSize: 12,
+          }}
+        >
+          末页
+        </button>
+      </div>
+    </div>
+  )
+}
+
+export function HazardDimension({ dateRange, riskLevel, timeRange, selectedKpi, setSelectedKpi, navigateParams, externalLevelFilter, embedded }: HazardDimensionProps) {
   const [searchParams] = useSearchParams()
   const [hazardRecords, setHazardRecords] = useState<Hazard[]>([])
   const [loading, setLoading] = useState(true)
@@ -54,8 +154,12 @@ export function HazardDimension({ dateRange, riskLevel, timeRange, selectedKpi, 
     navigateParams?.status ? (navigateParams.status as HazardStatus) : 'all'
   )
   const [dimensionFilter, setDimensionFilter] = useState<string>('all')
-  const [sourceFilter, setSourceFilter] = useState<string>('all')
-  const [hazardLevelFilter, setHazardLevelFilter] = useState<string>('all')
+  const [hazardLevelFilter, setHazardLevelFilter] = useState<string>(externalLevelFilter || 'all')
+
+  // 嵌入模式：外部隐患等级筛选变化时同步至内部
+  useEffect(() => {
+    if (externalLevelFilter !== undefined) setHazardLevelFilter(externalLevelFilter)
+  }, [externalLevelFilter])
   // 企业ID列表筛选（任务关联企业）
   const [enterpriseIdsFilter, setEnterpriseIdsFilter] = useState<string[]>(() => {
     const ids = navigateParams?.enterpriseIds
@@ -154,8 +258,6 @@ export function HazardDimension({ dateRange, riskLevel, timeRange, selectedKpi, 
       }
       // 状态筛选
       if (statusFilter !== 'all' && r.status !== statusFilter) return false
-      // 来源筛选
-      if (sourceFilter !== 'all' && r.source_detail !== sourceFilter) return false
       // 工作组筛选
       if (teamFilter !== 'all' && r.team_name !== teamFilter) return false
       // 专家筛选
@@ -175,13 +277,13 @@ export function HazardDimension({ dateRange, riskLevel, timeRange, selectedKpi, 
       }
       return true
     })
-  }, [hazardRecords, hazardLevelFilter, statusFilter, sourceFilter, teamFilter, expertFilter, dimensionFilter, enterpriseIdsFilter, keyword])
+  }, [hazardRecords, hazardLevelFilter, statusFilter, teamFilter, expertFilter, dimensionFilter, enterpriseIdsFilter, keyword])
 
   // 复用排序 hook - 使用 discovered_at 作为排序字段
   const { sortedData, sort, handleSort } = useSortableTable(filtered, 'discovered_at', 'desc')
 
   // 分页
-  const PAGE_SIZE = 20
+  const PAGE_SIZE = 10
   const [currentPage, setCurrentPage] = useState(1)
   const totalPages = Math.ceil(sortedData.length / PAGE_SIZE)
   const paginatedData = sortedData.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
@@ -189,7 +291,7 @@ export function HazardDimension({ dateRange, riskLevel, timeRange, selectedKpi, 
   // 筛选变化时重置页码
   useEffect(() => {
     setCurrentPage(1)
-  }, [hazardRecords, hazardLevelFilter, statusFilter, sourceFilter, teamFilter, enterpriseIdsFilter, dimensionFilter, keyword])
+  }, [hazardRecords, hazardLevelFilter, statusFilter, teamFilter, enterpriseIdsFilter, dimensionFilter, keyword])
 
   // 企业维度隐患统计
   const enterpriseDimensionStats = useMemo(() => {
@@ -226,8 +328,8 @@ export function HazardDimension({ dateRange, riskLevel, timeRange, selectedKpi, 
       }
     })
     
-    // 转为数组并按总隐患数排序
-    return Object.values(stats).sort((a, b) => b.总计 - a.总计).slice(0, 20)
+    // 转为数组并按总隐患数排序（全量数据由分页控件按 10 行/页展示）
+    return Object.values(stats).sort((a, b) => b.总计 - a.总计)
   }, [filtered])
 
   // 企业表排序
@@ -250,6 +352,19 @@ export function HazardDimension({ dateRange, riskLevel, timeRange, selectedKpi, 
       return enterpriseSortDir === 'asc' ? aVal - bVal : bVal - aVal
     })
   }, [enterpriseDimensionStats, enterpriseSortKey, enterpriseSortDir])
+
+  // 责任主体维度隐患统计分页（与隐患明细列表统一 10 行/页）
+  const [enterpriseCurrentPage, setEnterpriseCurrentPage] = useState(1)
+  const enterpriseTotalPages = Math.max(1, Math.ceil(sortedEnterpriseStats.length / PAGE_SIZE))
+  const pagedEnterpriseStats = sortedEnterpriseStats.slice(
+    (enterpriseCurrentPage - 1) * PAGE_SIZE,
+    enterpriseCurrentPage * PAGE_SIZE
+  )
+
+  // 筛选或排序变化时重置责任主体统计表页码
+  useEffect(() => {
+    setEnterpriseCurrentPage(1)
+  }, [filtered, enterpriseSortKey, enterpriseSortDir])
 
   const total = hazardRecords.length
 
@@ -303,153 +418,6 @@ export function HazardDimension({ dateRange, riskLevel, timeRange, selectedKpi, 
         </div>
       )}
 
-      {/* 筛选器 */}
-      <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start', marginBottom: 16, flexWrap: 'wrap' }}>
-        {/* 隐患等级筛选 */}
-        <div>
-          <div style={{ fontSize: 11, color: '#6B7280', marginBottom: 6, fontWeight: 500 }}>
-            隐患等级 {hazardLevelFilter !== 'all' && <span style={{ color: '#4F46E5' }}>（已筛选）</span>}
-          </div>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {(['全部', '重大隐患', '一般隐患'] as const).map(level => {
-              const cfg = level === '全部'
-                ? { label: '全部', color: '#4F46E5', bg: '#EEF2FF', textColor: '#3730A3' }
-                : level === '重大隐患'
-                  ? { label: '重大事故隐患', color: '#DC2626', bg: '#FEE2E2', textColor: '#991B1B' }
-                  : { label: '一般事故隐患', color: '#D97706', bg: '#FEF3C7', textColor: '#92400E' }
-              const active = hazardLevelFilter === level || (level === '全部' && hazardLevelFilter === 'all')
-              const count = level === '全部' ? hazardLevelCounts.all : hazardLevelCounts[level as '重大隐患' | '一般隐患']
-              return (
-                <button
-                  key={level}
-                  onClick={() => setHazardLevelFilter(level === '全部' ? 'all' : level)}
-                  style={{
-                    padding: '3px 10px',
-                    borderRadius: 4,
-                    border: `1px solid ${active ? cfg.color : '#D1D5DB'}`,
-                    background: active ? cfg.bg : 'white',
-                    color: active ? cfg.textColor : '#6B7280',
-                    cursor: 'pointer',
-                    fontSize: 12,
-                    fontWeight: active ? 600 : 400,
-                  }}
-                >
-                  {cfg.label} {count > 0 && `(${count})`}
-                </button>
-              )
-            })}
-          </div>
-        </div>
-
-        {/* 状态筛选 */}
-        <div>
-          <div style={{ fontSize: 11, color: '#6B7280', marginBottom: 6, fontWeight: 500 }}>
-            隐患状态 {localStatusFilter !== 'all' && <span style={{ color: '#4F46E5' }}>（已筛选）</span>}
-          </div>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {(['all', 'pending', 'rectifying', 'rectified', 'overdue'] as const).map(s => {
-              const cfg = s === 'all'
-                ? { label: '全部', color: '#4F46E5', bg: '#EEF2FF', textColor: '#3730A3' }
-                : STATUS_CONFIG[s]
-              const active = statusFilter === s
-              const count = s === 'all' ? statusCounts.all : (statusCounts[s] || 0)
-              return (
-                <button
-                  key={s}
-                  onClick={() => {
-                    setLocalStatusFilter(s)
-                    setSelectedKpi(null)
-                  }}
-                  style={{
-                    padding: '3px 10px',
-                    borderRadius: 4,
-                    border: `1px solid ${active ? cfg.color : '#D1D5DB'}`,
-                    background: active ? cfg.bg : 'white',
-                    color: active ? cfg.textColor : '#6B7280',
-                    cursor: 'pointer',
-                    fontSize: 12,
-                    fontWeight: active ? 600 : 400,
-                  }}
-                >
-                  {cfg.label} {count > 0 && `(${count})`}
-                </button>
-              )
-            })}
-          </div>
-        </div>
-
-        {/* 主体责任类型筛选 */}
-        <div>
-          <div style={{ fontSize: 11, color: '#6B7280', marginBottom: 6, fontWeight: 500 }}>
-            主体责任类型 {dimensionFilter !== 'all' && <span style={{ color: '#4F46E5' }}>（已筛选）</span>}
-          </div>
-          <select
-            value={dimensionFilter}
-            onChange={e => setDimensionFilter(e.target.value)}
-            style={{ padding: '4px 8px', border: '1px solid #D1D5DB', borderRadius: 4, fontSize: 12, color: '#374151', outline: 'none' }}
-          >
-            {dimensions.map(dim => (
-              <option key={dim} value={dim}>{dim === 'all' ? '全部类型' : dim}</option>
-            ))}
-          </select>
-        </div>
-
-        {/* 来源筛选 */}
-        <div>
-          <div style={{ fontSize: 11, color: '#6B7280', marginBottom: 6, fontWeight: 500 }}>来源 {sourceFilter !== 'all' && <span style={{ color: '#4F46E5' }}>（已筛选）</span>}</div>
-          <select
-            value={sourceFilter}
-            onChange={e => setSourceFilter(e.target.value)}
-            style={{ padding: '4px 8px', border: '1px solid #D1D5DB', borderRadius: 4, fontSize: 12, color: '#374151', outline: 'none' }}
-          >
-            <option value="all">全部来源</option>
-            <option value="ai评估">AI评估</option>
-            <option value="一企一档">一企一档</option>
-            <option value="视频看">视频看</option>
-            <option value="现场看">现场看</option>
-            <option value="其他">其他</option>
-          </select>
-        </div>
-
-        {/* 关键词搜索 */}
-        <div>
-          <div style={{ fontSize: 11, color: '#6B7280', marginBottom: 6, fontWeight: 500 }}>关键词搜索</div>
-          <input
-            type="text"
-            placeholder="隐患描述"
-            value={keyword}
-            onChange={e => setKeyword(e.target.value)}
-            style={inputStyle}
-          />
-        </div>
-
-        {/* 重置按钮 */}
-        <div style={{ marginLeft: 'auto' }}>
-          <button
-            onClick={() => {
-              setLocalStatusFilter('all')
-              setDimensionFilter('all')
-              setSourceFilter('all')
-              setTeamFilter('all')
-              setKeyword('')
-              setSelectedKpi(null)
-            }}
-            style={{
-              padding: '4px 12px',
-              border: '1px solid #D1D5DB',
-              borderRadius: 4,
-              background: 'white',
-              color: '#4F46E5',
-              cursor: 'pointer',
-              fontSize: 12,
-              fontWeight: 500,
-            }}
-          >
-            重置筛选
-          </button>
-        </div>
-      </div>
-
       {/* 隐患列表 */}
       <div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
@@ -465,7 +433,7 @@ export function HazardDimension({ dateRange, riskLevel, timeRange, selectedKpi, 
                 隐患描述: h.title,
                 主体责任: h.dimension,
                 隐患等级: h.level,
-                来源: h.source_detail,
+                检查方式: h.source_detail,
                 责任主体名称: h.enterprise_name,
                 工作组: h.team_name,
                 检查人员: h.expert_name,
@@ -477,7 +445,7 @@ export function HazardDimension({ dateRange, riskLevel, timeRange, selectedKpi, 
                 { key: '隐患描述', label: '隐患描述' },
                 { key: '主体责任', label: '主体责任' },
                 { key: '隐患等级', label: '隐患等级' },
-                { key: '来源', label: '来源' },
+                { key: '检查方式', label: '检查方式' },
                 { key: '责任主体名称', label: '责任主体名称' },
                 { key: '工作组', label: '工作组' },
                 { key: '检查人员', label: '检查人员' },
@@ -499,6 +467,138 @@ export function HazardDimension({ dateRange, riskLevel, timeRange, selectedKpi, 
             ⬇ 导出
           </button>
         </div>
+
+        {/* 筛选器（置于「隐患明细列表」内） */}
+        <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start', marginBottom: 16, flexWrap: 'wrap' }}>
+          {/* 隐患等级筛选（嵌入模式下由外部筛选栏驱动，此处隐藏） */}
+          {!embedded && (
+            <div>
+              <div style={{ fontSize: 11, color: '#6B7280', marginBottom: 6, fontWeight: 500 }}>
+                隐患等级 {hazardLevelFilter !== 'all' && <span style={{ color: '#4F46E5' }}>（已筛选）</span>}
+              </div>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {(['全部', '重大隐患', '一般隐患'] as const).map(level => {
+                  const cfg = level === '全部'
+                    ? { label: '全部', color: '#4F46E5', bg: '#EEF2FF', textColor: '#3730A3' }
+                    : level === '重大隐患'
+                      ? { label: '重大事故隐患', color: '#DC2626', bg: '#FEE2E2', textColor: '#991B1B' }
+                      : { label: '一般事故隐患', color: '#D97706', bg: '#FEF3C7', textColor: '#92400E' }
+                  const active = hazardLevelFilter === level || (level === '全部' && hazardLevelFilter === 'all')
+                  const count = level === '全部' ? hazardLevelCounts.all : hazardLevelCounts[level as '重大隐患' | '一般隐患']
+                  return (
+                    <button
+                      key={level}
+                      onClick={() => setHazardLevelFilter(level === '全部' ? 'all' : level)}
+                      style={{
+                        padding: '3px 10px',
+                        borderRadius: 4,
+                        border: `1px solid ${active ? cfg.color : '#D1D5DB'}`,
+                        background: active ? cfg.bg : 'white',
+                        color: active ? cfg.textColor : '#6B7280',
+                        cursor: 'pointer',
+                        fontSize: 12,
+                        fontWeight: active ? 600 : 400,
+                      }}
+                    >
+                      {cfg.label} {count > 0 && `(${count})`}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* 状态筛选 */}
+          <div>
+            <div style={{ fontSize: 11, color: '#6B7280', marginBottom: 6, fontWeight: 500 }}>
+              隐患状态 {localStatusFilter !== 'all' && <span style={{ color: '#4F46E5' }}>（已筛选）</span>}
+            </div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {(['all', 'pending', 'rectifying', 'rectified', 'overdue'] as const).map(s => {
+                const cfg = s === 'all'
+                  ? { label: '全部', color: '#4F46E5', bg: '#EEF2FF', textColor: '#3730A3' }
+                  : STATUS_CONFIG[s]
+                const active = statusFilter === s
+                const count = s === 'all' ? statusCounts.all : (statusCounts[s] || 0)
+                return (
+                  <button
+                    key={s}
+                    onClick={() => {
+                      setLocalStatusFilter(s)
+                      setSelectedKpi(null)
+                    }}
+                    style={{
+                      padding: '3px 10px',
+                      borderRadius: 4,
+                      border: `1px solid ${active ? cfg.color : '#D1D5DB'}`,
+                      background: active ? cfg.bg : 'white',
+                      color: active ? cfg.textColor : '#6B7280',
+                      cursor: 'pointer',
+                      fontSize: 12,
+                      fontWeight: active ? 600 : 400,
+                    }}
+                  >
+                    {cfg.label} {count > 0 && `(${count})`}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          {/* 主体责任类型筛选 */}
+          <div>
+            <div style={{ fontSize: 11, color: '#6B7280', marginBottom: 6, fontWeight: 500 }}>
+              主体责任类型 {dimensionFilter !== 'all' && <span style={{ color: '#4F46E5' }}>（已筛选）</span>}
+            </div>
+            <select
+              value={dimensionFilter}
+              onChange={e => setDimensionFilter(e.target.value)}
+              style={{ padding: '4px 8px', border: '1px solid #D1D5DB', borderRadius: 4, fontSize: 12, color: '#374151', outline: 'none' }}
+            >
+              {dimensions.map(dim => (
+                <option key={dim} value={dim}>{dim === 'all' ? '全部类型' : dim}</option>
+              ))}
+            </select>
+          </div>
+
+          {/* 关键词搜索 */}
+          <div>
+            <div style={{ fontSize: 11, color: '#6B7280', marginBottom: 6, fontWeight: 500 }}>关键词搜索</div>
+            <input
+              type="text"
+              placeholder="隐患描述"
+              value={keyword}
+              onChange={e => setKeyword(e.target.value)}
+              style={inputStyle}
+            />
+          </div>
+
+          {/* 重置按钮 */}
+          <div style={{ marginLeft: 'auto' }}>
+            <button
+              onClick={() => {
+                setLocalStatusFilter('all')
+                setDimensionFilter('all')
+                setTeamFilter('all')
+                setKeyword('')
+                setSelectedKpi(null)
+              }}
+              style={{
+                padding: '4px 12px',
+                border: '1px solid #D1D5DB',
+                borderRadius: 4,
+                background: 'white',
+                color: '#4F46E5',
+                cursor: 'pointer',
+                fontSize: 12,
+                fontWeight: 500,
+              }}
+            >
+              重置筛选
+            </button>
+          </div>
+        </div>
+
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12, minWidth: 1100 }}>
             <thead>
@@ -508,7 +608,7 @@ export function HazardDimension({ dateRange, riskLevel, timeRange, selectedKpi, 
                 <SortableTh label="隐患描述" sortKey="title" sort={sort} onSort={handleSort} />
                 <SortableTh label="主体责任" sortKey="dimension" sort={sort} onSort={handleSort} />
                 <SortableTh label="等级" sortKey="level" sort={sort} onSort={handleSort} />
-                <SortableTh label="来源" sortKey="source_detail" sort={sort} onSort={handleSort} />
+                <SortableTh label="检查方式" sortKey="source_detail" sort={sort} onSort={handleSort} />
                 <SortableTh label="状态" sortKey="status" sort={sort} onSort={handleSort} />
                 <SortableTh label="发现时间" sortKey="discovered_at" sort={sort} onSort={handleSort} />
                 <th style={thStyle}>整改期限</th>
@@ -570,104 +670,12 @@ export function HazardDimension({ dateRange, riskLevel, timeRange, selectedKpi, 
 
         {/* 分页 */}
         {totalPages > 1 && (
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 16, padding: '8px 0' }}>
-            <div style={{ fontSize: 12, color: '#6B7280' }}>
-              共 {sortedData.length} 条，当前第 {currentPage} / {totalPages} 页
-            </div>
-            <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-              <button
-                onClick={() => setCurrentPage(1)}
-                disabled={currentPage === 1}
-                style={{
-                  padding: '4px 8px',
-                  border: '1px solid #D1D5DB',
-                  borderRadius: 4,
-                  background: currentPage === 1 ? '#F3F4F6' : 'white',
-                  color: currentPage === 1 ? '#9CA3AF' : '#374151',
-                  cursor: currentPage === 1 ? 'not-allowed' : 'pointer',
-                  fontSize: 12,
-                }}
-              >
-                首页
-              </button>
-              <button
-                onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                disabled={currentPage === 1}
-                style={{
-                  padding: '4px 8px',
-                  border: '1px solid #D1D5DB',
-                  borderRadius: 4,
-                  background: currentPage === 1 ? '#F3F4F6' : 'white',
-                  color: currentPage === 1 ? '#9CA3AF' : '#374151',
-                  cursor: currentPage === 1 ? 'not-allowed' : 'pointer',
-                  fontSize: 12,
-                }}
-              >
-                上一页
-              </button>
-              {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
-                let pageNum: number
-                if (totalPages <= 5) {
-                  pageNum = i + 1
-                } else if (currentPage <= 3) {
-                  pageNum = i + 1
-                } else if (currentPage >= totalPages - 2) {
-                  pageNum = totalPages - 4 + i
-                } else {
-                  pageNum = currentPage - 2 + i
-                }
-                return (
-                  <button
-                    key={pageNum}
-                    onClick={() => setCurrentPage(pageNum)}
-                    style={{
-                      padding: '4px 10px',
-                      border: '1px solid',
-                      borderColor: currentPage === pageNum ? '#4F46E5' : '#D1D5DB',
-                      borderRadius: 4,
-                      background: currentPage === pageNum ? '#EEF2FF' : 'white',
-                      color: currentPage === pageNum ? '#4F46E5' : '#374151',
-                      cursor: 'pointer',
-                      fontSize: 12,
-                      fontWeight: currentPage === pageNum ? 600 : 400,
-                    }}
-                  >
-                    {pageNum}
-                  </button>
-                )
-              })}
-              <button
-                onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-                disabled={currentPage === totalPages}
-                style={{
-                  padding: '4px 8px',
-                  border: '1px solid #D1D5DB',
-                  borderRadius: 4,
-                  background: currentPage === totalPages ? '#F3F4F6' : 'white',
-                  color: currentPage === totalPages ? '#9CA3AF' : '#374151',
-                  cursor: currentPage === totalPages ? 'not-allowed' : 'pointer',
-                  fontSize: 12,
-                }}
-              >
-                下一页
-              </button>
-              <button
-                onClick={() => setCurrentPage(totalPages)}
-                disabled={currentPage === totalPages}
-                style={{
-                  padding: '4px 8px',
-                  border: '1px solid #D1D5DB',
-                  borderRadius: 4,
-                  background: currentPage === totalPages ? '#F3F4F6' : 'white',
-                  color: currentPage === totalPages ? '#9CA3AF' : '#374151',
-                  cursor: currentPage === totalPages ? 'not-allowed' : 'pointer',
-                  fontSize: 12,
-                }}
-              >
-                末页
-              </button>
-            </div>
-          </div>
+          <PaginationControls
+            currentPage={currentPage}
+            totalPages={totalPages}
+            totalRows={sortedData.length}
+            onPageChange={setCurrentPage}
+          />
         )}
 
         {/* 企业维度隐患统计表 */}
@@ -736,9 +744,9 @@ export function HazardDimension({ dateRange, riskLevel, timeRange, selectedKpi, 
                 </tr>
               </thead>
               <tbody>
-                {sortedEnterpriseStats.length === 0 ? (
+                {pagedEnterpriseStats.length === 0 ? (
                   <tr><td colSpan={9} style={{ ...tdStyle, textAlign: 'center', color: '#9CA3AF', padding: 20 }}>暂无数据</td></tr>
-                ) : sortedEnterpriseStats.map((row, i) => (
+                ) : pagedEnterpriseStats.map((row, i) => (
                   <tr key={row.enterpriseName} style={{ background: i % 2 === 0 ? 'white' : '#FAFBFC' }}>
                     <td style={{ ...tdStyle, textAlign: 'left', fontWeight: 500, color: '#1F2937', maxWidth: 180 }}>{row.enterpriseName}</td>
                     <td style={{ ...tdStyle, color: row['机构职责'] > 0 ? '#D97706' : '#9CA3AF', fontWeight: enterpriseSortKey === '机构职责' ? 600 : 400 }}>{row['机构职责'] || '-'}</td>
@@ -754,6 +762,14 @@ export function HazardDimension({ dateRange, riskLevel, timeRange, selectedKpi, 
               </tbody>
             </table>
           </div>
+          {enterpriseTotalPages > 1 && (
+            <PaginationControls
+              currentPage={enterpriseCurrentPage}
+              totalPages={enterpriseTotalPages}
+              totalRows={sortedEnterpriseStats.length}
+              onPageChange={setEnterpriseCurrentPage}
+            />
+          )}
         </div>
       </div>
     </div>

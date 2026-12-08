@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react'
+import type { RiskLevelValue } from './types'
 
 // ─── 筛选条件与可选项 ───────────────────────────────────────────────
 export interface DailyFilters {
   village: string        // 'all' | 村社名称
-  risk: string           // 'all' | 'major' | 'high' | 'medium' | 'low'
+  risk: RiskLevelValue[]  // 多选风险等级，空数组表示全部
   entityType: string     // 'all' | 'production' | 'venue'
   fireType: string       // 'all' | 'fireKey' | 'nineSmall' | 'general'
   expert: string         // 'all' | 专家姓名
@@ -285,7 +286,7 @@ export function DailySupervisionDimension({
   const entities = useMemo(() => {
     return allEntities.filter(e => {
       if (filters.village !== 'all' && e.village !== filters.village) return false
-      if (filters.risk !== 'all' && e.riskLevel !== RISK_MAP[filters.risk]) return false
+      if (filters.risk.length > 0 && !filters.risk.map(r => RISK_MAP[r]).includes(e.riskLevel)) return false
       if (filters.entityType !== 'all' && e.entityType !== filters.entityType) return false
       if (filters.fireType !== 'all' && e.fireType !== filters.fireType) return false
       if (filters.expert !== 'all' && e.expert !== filters.expert) return false

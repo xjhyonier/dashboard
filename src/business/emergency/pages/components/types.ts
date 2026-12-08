@@ -5,6 +5,8 @@ import type { Enterprise10D } from '../mock/station-chief-v2'
 
 export type SortDirection = 'asc' | 'desc' | null
 export type RiskLevel = 'all' | 'major' | 'high' | 'medium' | 'low'
+// 多选风险等级筛选用（不含 'all'，空数组表示全部）
+export type RiskLevelValue = 'major' | 'high' | 'medium' | 'low'
 export type TimeRange = 'week' | 'month' | 'quarter' | 'year' | 'custom' | 'prevMonth' | 'prevQuarter'
 
 export interface SortState<T> {
@@ -33,7 +35,7 @@ export type EntityType = 'all' | 'production' | 'venue'
 
 export interface DutyDimensionProps {
   dateRange: { start: string; end: string }
-  riskLevel: RiskLevel
+  riskLevels: RiskLevelValue[]
   timeRange: TimeRange
   selectedKpi: string | null
   setSelectedKpi: (k: string | null) => void
@@ -62,7 +64,6 @@ export interface DimensionTableProps {
 
 export interface StateDimensionProps {
   dateRange: { start: string; end: string }
-  riskLevel: RiskLevel
   timeRange: TimeRange
   navigateParams?: {
     teamName?: string
@@ -84,6 +85,9 @@ export interface HazardDimensionProps {
   // 导航参数（从其他维度跳转过来时携带的筛选条件）
   navigateParams?: HazardNavigateParams
   filterEntityType?: EntityType
+  // 嵌入模式：由外部页面（如检查及隐患数据）传入隐患等级筛选并隐藏内部等级筛选器
+  externalLevelFilter?: string
+  embedded?: boolean
 }
 
 export interface IndustryDimensionProps {
@@ -96,7 +100,7 @@ export interface IndustryDimensionProps {
 
 export interface SpecialDimensionProps {
   dateRange: { start: string; end: string }
-  riskLevel: RiskLevel
+  riskLevels: RiskLevelValue[]
   timeRange: TimeRange
   selectedKpi: string | null
   onNavigateToHazard?: (params: HazardNavigateParams) => void

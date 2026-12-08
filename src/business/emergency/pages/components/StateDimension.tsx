@@ -33,7 +33,7 @@ const getRiskLevelLabel = (level: string): string => {
   return map[level] || level
 }
 
-export function StateDimension({ dateRange, riskLevel, timeRange, navigateParams, placeCategory = 'all' }: StateDimensionProps) {
+export function StateDimension({ dateRange, timeRange, navigateParams, placeCategory = 'all' }: StateDimensionProps) {
   const [enterprises, setEnterprises] = useState<EnterpriseWithDimensions[]>([])
   const [experts, setExperts] = useState<Expert[]>([])
   const [dimensionsMap, setDimensionsMap] = useState<Record<string, EnterpriseDimensions>>({})
@@ -292,7 +292,7 @@ export function StateDimension({ dateRange, riskLevel, timeRange, navigateParams
       <div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
           <div style={{ fontSize: 13, fontWeight: 600, color: '#1F2937' }}>
-            责任主体列表
+            企业列表
             <span style={{ fontWeight: 400, color: '#9CA3AF', fontSize: 12, marginLeft: 8 }}>
               共 {filteredEnterprises.length} 家
             </span>
@@ -370,7 +370,7 @@ export function StateDimension({ dateRange, riskLevel, timeRange, navigateParams
                   { key: '监管隐患', label: '监管隐患' },
                   { key: '重大隐患', label: '重大隐患' },
                   { key: '已整改数总数', label: '已整改数/总数' },
-                ], '责任主体列表')
+                ], '企业列表')
               }}
               style={{
                 padding: '4px 12px',

@@ -94,7 +94,7 @@ interface ExpertView {
   todo_closure_rate: number
 }
 
-export function DutyDimension({ dateRange, riskLevel, timeRange, selectedKpi, setSelectedKpi, onNavigateToHazard, onNavigateToState }: DutyDimensionProps) {
+export function DutyDimension({ dateRange, riskLevels, timeRange, selectedKpi, setSelectedKpi, onNavigateToHazard, onNavigateToState }: DutyDimensionProps) {
   // 数据库数据状态
   const [workGroups, setWorkGroups] = useState<WorkGroup[]>([])
   const [governmentMembers, setGovernmentMembers] = useState<GovernmentMember[]>([])
@@ -335,15 +335,15 @@ export function DutyDimension({ dateRange, riskLevel, timeRange, selectedKpi, se
     if (filterByMember) {
       result = result.filter(g => g.leader_name === filterByMember || g.member_names.includes(filterByMember))
     }
-    if (riskLevel !== 'all') {
+    if (riskLevels.length > 0) {
       const riskMap: Record<string, string> = { major: '重大', high: '较大', medium: '一般', low: '低' }
-      const mappedLevel = riskMap[riskLevel]
-      if (mappedLevel) {
-        result = result.filter(g => g.risk_level === mappedLevel)
+      const mappedLevels = riskLevels.map(r => riskMap[r]).filter(Boolean)
+      if (mappedLevels.length > 0) {
+        result = result.filter(g => mappedLevels.includes(g.risk_level))
       }
     }
     return result
-  }, [workGroupViews, teamKeyword, riskLevel, filterByMember])
+  }, [workGroupViews, teamKeyword, riskLevels, filterByMember])
 
   // 过滤人员
   const filteredMembers = useMemo(() => {
@@ -776,59 +776,6 @@ export function DutyDimension({ dateRange, riskLevel, timeRange, selectedKpi, se
         </div>
       </div>
 
-      {/* （三）检查人员绩效明细（原专家7维度绩效得分明细） */}
-      <div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-          <div style={{ fontSize: 13, fontWeight: 600, color: '#1F2937' }}>（三）检查人员绩效明细</div>
-          <input
-            type="text"
-            placeholder="搜索姓名"
-            value={expertKeyword}
-            onChange={e => setExpertKeyword(e.target.value)}
-            style={{ ...inputStyle, width: 120 }}
-          />
-        </div>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
-          <thead>
-            <tr>
-              <th style={thStyle}>工作组</th>
-              <th style={thStyle}>姓名</th>
-              <th style={thStyle}>总分</th>
-              <th style={thStyle}>企业基础覆盖度</th>
-              <th style={thStyle}>制度数字化完善度</th>
-              <th style={thStyle}>风险识别精准度</th>
-              <th style={thStyle}>检查计划科学度</th>
-              <th style={thStyle}>自查执行活跃度</th>
-              <th style={thStyle}>隐患闭环治理度</th>
-              <th style={thStyle}>远程监管效能度</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filteredExperts.length === 0 ? (
-              <tr><td colSpan={10} style={{ ...tdStyle, textAlign: 'center', color: '#9CA3AF', padding: '20px' }}>暂无数据</td></tr>
-            ) : filteredExperts.map((e, i) => {
-              const totalScore = Math.round(
-                (e.dimensions.dim_1 + e.dimensions.dim_2 + e.dimensions.dim_3 + e.dimensions.dim_4 +
-                 e.dimensions.dim_5 + e.dimensions.dim_6 + e.dimensions.dim_7) / 7
-              )
-              return (
-                <tr key={e.id} style={{ background: i % 2 === 0 ? 'white' : '#FAFBFC' }}>
-                  <td style={{ ...tdStyle, textAlign: 'left', color: '#6B7280' }}>{e.work_group}</td>
-                  <td style={{ ...tdStyle, textAlign: 'left', fontWeight: 500 }}>{e.name}</td>
-                  <td style={{ ...tdStyle, fontWeight: 600, color: totalScore >= 80 ? '#059669' : totalScore >= 65 ? '#D97706' : '#DC2626' }}>{totalScore}</td>
-                  <td style={{ ...tdStyle, color: e.dimensions.dim_1 >= 80 ? '#059669' : e.dimensions.dim_1 >= 65 ? '#D97706' : '#DC2626' }}>{e.dimensions.dim_1}</td>
-                  <td style={{ ...tdStyle, color: e.dimensions.dim_2 >= 80 ? '#059669' : e.dimensions.dim_2 >= 65 ? '#D97706' : '#DC2626' }}>{e.dimensions.dim_2}</td>
-                  <td style={{ ...tdStyle, color: e.dimensions.dim_3 >= 80 ? '#059669' : e.dimensions.dim_3 >= 65 ? '#D97706' : '#DC2626' }}>{e.dimensions.dim_3}</td>
-                  <td style={{ ...tdStyle, color: e.dimensions.dim_4 >= 80 ? '#059669' : e.dimensions.dim_4 >= 65 ? '#D97706' : '#DC2626' }}>{e.dimensions.dim_4}</td>
-                  <td style={{ ...tdStyle, color: e.dimensions.dim_5 >= 80 ? '#059669' : e.dimensions.dim_5 >= 65 ? '#D97706' : '#DC2626' }}>{e.dimensions.dim_5}</td>
-                  <td style={{ ...tdStyle, color: e.dimensions.dim_6 >= 80 ? '#059669' : e.dimensions.dim_6 >= 65 ? '#D97706' : '#DC2626' }}>{e.dimensions.dim_6}</td>
-                  <td style={{ ...tdStyle, color: e.dimensions.dim_7 >= 80 ? '#059669' : e.dimensions.dim_7 >= 65 ? '#D97706' : '#DC2626' }}>{e.dimensions.dim_7}</td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-      </div>
     </div>
   )
 }

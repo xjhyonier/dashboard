@@ -24,9 +24,15 @@ function calcTimeProgress(startDate: string, endDate: string): { percent: number
   return { percent: Math.min(100, Math.max(0, percent)), status: '正常' }
 }
 
-type TaskTab = '全部' | '日常检查' | '专项检查' | '督查督办' | '抽检'
+type TaskTab = '全部' | '周期性检查' | '专项检查'
 
-export function SpecialDimension({ dateRange, riskLevel, timeRange, selectedKpi, onNavigateToHazard }: SpecialDimensionProps) {
+// 页签显示名 → 任务实际类型
+const tabTypeMap: Record<Exclude<TaskTab, '全部'>, string> = {
+  '周期性检查': '日常检查',
+  '专项检查': '专项检查',
+}
+
+export function SpecialDimension({ dateRange, riskLevels, timeRange, selectedKpi, onNavigateToHazard }: SpecialDimensionProps) {
   const [tasks, setTasks] = useState<Task[]>([])
   const [workGroups, setWorkGroups] = useState<WorkGroup[]>([])
   const [experts, setExperts] = useState<Expert[]>([])
@@ -101,7 +107,7 @@ export function SpecialDimension({ dateRange, riskLevel, timeRange, selectedKpi,
 
   // 当前 tab 的任务
   const currentTasks = useMemo(() => {
-    let list = activeTab === '全部' ? filteredTasks : filteredTasks.filter(t => t.type === activeTab)
+    let list = activeTab === '全部' ? filteredTasks : filteredTasks.filter(t => t.type === tabTypeMap[activeTab])
     if (keyword.trim()) {
       const kw = keyword.trim().toLowerCase()
       list = list.filter(t => t.name.toLowerCase().includes(kw) || t.creator.toLowerCase().includes(kw))
@@ -128,10 +134,8 @@ export function SpecialDimension({ dateRange, riskLevel, timeRange, selectedKpi,
 
   // 任务类型映射
   const typeMap: Record<string, string> = {
-    '日常检查': 'daily',
+    '周期性检查': 'daily',
     '专项检查': 'special',
-    '督查督办': 'supervise',
-    '抽检任务': 'sample',
   }
 
   // 状态样式
@@ -255,8 +259,8 @@ export function SpecialDimension({ dateRange, riskLevel, timeRange, selectedKpi,
       {/* Tab + 搜索 */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
         <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-          {(['全部', '日常检查', '专项检查', '督查督办', '抽检'] as TaskTab[]).map(tab => {
-            const count = tab === '全部' ? filteredTasks.length : filteredTasks.filter(t => t.type === tab).length
+          {(['全部', '周期性检查', '专项检查'] as TaskTab[]).map(tab => {
+            const count = tab === '全部' ? filteredTasks.length : filteredTasks.filter(t => t.type === tabTypeMap[tab]).length
             const isActive = activeTab === tab
             return (
               <button

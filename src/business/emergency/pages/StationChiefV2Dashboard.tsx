@@ -1,16 +1,13 @@
 import { useState, useMemo, useEffect } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { PageHeader } from '../../../components/layout/PageHeader'
-import type { Dimension, HazardNavigateParams, RiskLevel } from './components/types'
+import type { Dimension, HazardNavigateParams, RiskLevel, RiskLevelValue } from './components/types'
 
 import { DutyDimension } from './components/DutyDimension'
 import { DailySupervisionDimension } from './components/DailySupervisionDimension'
 import { StateDimension } from './components/StateDimension'
-import { ParkDimension } from './components/ParkDimension'
-import { HazardDimension } from './components/HazardDimension'
-import { IndustryDimension } from './components/IndustryDimension'
 import { SpecialDimension } from './components/SpecialDimension'
-import { TrendDimension } from './components/TrendDimension'
+import { ExpertTodoTrendChart, SelfCheckTrendChart } from './components/TrendCharts'
 import { YuzhiSyncDimension } from './components/YuzhiSyncDimension'
 import { YuzhiSyncDashboard } from './YuzhiSyncDashboard'
 import { AiGlassesDashboard } from './AiGlassesDashboard'
@@ -19,10 +16,10 @@ import { ChaxuanYitiDashboard } from './ChaxuanYitiDashboard'
 import { initDatabase, getWorkGroups, getHazards, getEnterpriseStats, getExperts, getEnterprises } from '../../../db'
 import type { WorkGroup, Hazard, Expert, Enterprise } from '../../../db/types'
 
-const VALID_DIMENSIONS: Dimension[] = ['duty', 'industry', 'special', 'state', 'hazard', 'trend', 'yuzhi']
+const VALID_DIMENSIONS: Dimension[] = ['industry', 'state', 'hazard', 'trend', 'yuzhi']
 
 // 顶级页面标识
-type TopLevelPage = 'station' | 'daily' | 'yuzhi' | 'yuzhi-sync' | 'ai-glasses' | 'chaxuan-yiti'
+type TopLevelPage = 'station' | 'duty' | 'state' | 'yuzhi' | 'yuzhi-sync' | 'ai-glasses' | 'chaxuan-yiti'
 
 // 日常监管筛选下拉统一样式
 const dailySelectStyle = (active: boolean): React.CSSProperties => ({
@@ -33,6 +30,22 @@ const dailySelectStyle = (active: boolean): React.CSSProperties => ({
   color: active ? '#4F46E5' : '#6B7280',
   background: 'white',
   outline: 'none',
+})
+
+// 顶级页签竖向导航按钮样式
+const topNavBtnStyle = (active: boolean): React.CSSProperties => ({
+  display: 'block',
+  width: '100%',
+  padding: '11px 16px',
+  border: 'none',
+  borderLeft: active ? '3px solid #4F46E5' : '3px solid transparent',
+  textAlign: 'left',
+  background: active ? '#EEF2FF' : 'transparent',
+  color: active ? '#4F46E5' : '#6B7280',
+  cursor: 'pointer',
+  fontSize: 14,
+  fontWeight: active ? 700 : 500,
+  whiteSpace: 'nowrap',
 })
 
 // 日期工具
@@ -319,6 +332,10 @@ export function StationChiefV2Dashboard() {
   // 日常监管页专属筛选状态
   const [dailyVillage, setDailyVillage] = useState<string>('all')
   const [dailyStatus, setDailyStatus] = useState<string>('all')
+
+  // 责任主体总数指标卡：新增户数对比周期（/昨日 /上周 /上月）
+  const [subjectGrowthPeriod, setSubjectGrowthPeriod] = useState<'yesterday' | 'week' | 'month'>('yesterday')
+  const subjectGrowthValue = subjectGrowthPeriod === 'yesterday' ? 12 : subjectGrowthPeriod === 'week' ? 68 : 245
   // 村社选项（取自工作组所属区域）
   const villages = useMemo(
     () => Array.from(new Set(workGroups.map(w => w.area))).filter(Boolean).sort(),
@@ -351,13 +368,13 @@ export function StationChiefV2Dashboard() {
     loadData()
   }, [])
 
-  // 从 URL 读取 tab 参数，默认 'duty'
+  // 从 URL 读取 tab 参数，默认 'industry'（组织与人员/任务计划已升级为顶级页签）
   const urlDimension = searchParams.get('tab')
-  const dimension: Dimension = VALID_DIMENSIONS.includes(urlDimension as Dimension) ? urlDimension as Dimension : 'duty'
+  const dimension: Dimension = VALID_DIMENSIONS.includes(urlDimension as Dimension) ? urlDimension as Dimension : 'industry'
 
-  // 顶级页面：station（应急消防管理站看板）或 yuzhi（村社数据看板）
+  // 顶级页面：station（平台底数总览）、duty（人员履职统计）、special（检查任务统计）等
   const pageParam = searchParams.get('page')
-  const topPage: TopLevelPage = pageParam === 'chaxuan-yiti' ? 'chaxuan-yiti' : pageParam === 'ai-glasses' ? 'ai-glasses' : pageParam === 'daily' ? 'daily' : pageParam === 'yuzhi-sync' ? 'yuzhi-sync' : pageParam === 'yuzhi' ? 'yuzhi' : 'station'
+  const topPage: TopLevelPage = pageParam === 'chaxuan-yiti' ? 'chaxuan-yiti' : pageParam === 'ai-glasses' ? 'ai-glasses' : pageParam === 'duty' ? 'duty' : pageParam === 'special' ? 'duty' : pageParam === 'state' ? 'state' : pageParam === 'yuzhi-sync' ? 'yuzhi-sync' : pageParam === 'yuzhi' ? 'yuzhi' : 'station'
 
   // 日期筛选状态
   const [timeRange, setTimeRange] = useState<TimeRange>('month')
@@ -512,8 +529,14 @@ export function StationChiefV2Dashboard() {
     URL.revokeObjectURL(url)
   }
 
-  // 风险等级筛选状态
-  const [riskLevel, setRiskLevel] = useState<'all' | 'major' | 'high' | 'medium' | 'low'>('all')
+  // 风险等级筛选状态（多选，空数组表示全部）
+  const RISK_LEVEL_OPTIONS: { value: RiskLevelValue; label: string }[] = [
+    { value: 'major', label: '重大风险' },
+    { value: 'high', label: '较大风险' },
+    { value: 'medium', label: '一般风险' },
+    { value: 'low', label: '低风险' },
+  ]
+  const [riskLevels, setRiskLevels] = useState<RiskLevelValue[]>([])
 
   // 责任主体类型筛选
   const [filterEntityType, setFilterEntityType] = useState<'all' | 'production' | 'venue'>('all')
@@ -525,58 +548,285 @@ export function StationChiefV2Dashboard() {
   const [filterFireType, setFilterFireType] = useState<'all' | 'fireKey' | 'nineSmall' | 'general'>('all')
   const [showChangelog, setShowChangelog] = useState(false)
 
-  // 企业场所分类筛选（全局筛选）
+  // 看板顶部「日常监管图表」复用组件所需的稳定 props（避免每次渲染重复生成 1160 条 mock 数据）
+  const dailyChartOptions = useMemo(() => ({
+    villages,
+    workGroups: workGroups.map(w => w.name),
+    experts: experts.map(e => e.name),
+  }), [villages, workGroups, experts])
+  const dailyChartFilters = useMemo(() => ({
+    village: dailyVillage,
+    risk: riskLevels,
+    entityType: filterEntityType,
+    fireType: filterFireType,
+    expert: filterExpert,
+    team: filterTeam,
+    status: dailyStatus,
+  }), [dailyVillage, riskLevels, filterEntityType, filterFireType, filterExpert, filterTeam, dailyStatus])
+
+  // 全局筛选选项：新增四项分类
+  const PROD_SAFETY_OPTIONS = ['工贸企业', '高危行业企业', '其他生产经营单位', '非生产经营单位']
+  const FIRE_SAFETY_OPTIONS = ['消防重点单位', '一般单位（不含九小）', '九小场所', '其他场所（含出租房等）']
+  const UNIT_CATEGORY_OPTIONS = ['生产加工企业', '园区', '园区+生产加工企业', '办公（贸易）类企业', '仓储经营或物流经营', '加油站', '其他']
+  // 所属部门选项（取自工作组数据，与检查及隐患数据页的部门概念一致）
+  const DEPARTMENT_OPTIONS = workGroups.length > 0
+    ? workGroups.map(w => w.name)
+    : ['综合协调组', '监督检查组', '宣传培训组', '应急救援组']
   const PLACE_CATEGORY_OPTIONS = ['综合体', '园区', '承租企业', '承租商户', '一般企业', '场所']
   const [filterPlaceCategory, setFilterPlaceCategory] = useState<string>('all')
+
+  // 新增：生效态（查询后写入）
+  const [filterProdSafety, setFilterProdSafety] = useState<string>('all')
+  const [filterFireSafety, setFilterFireSafety] = useState<string>('all')
+  const [filterUnitCategory, setFilterUnitCategory] = useState<string>('all')
+  const [filterDepartment, setFilterDepartment] = useState<string>('all')
 
   // ─── 全局筛选「查询 / 重置」：草稿态 ─────────────────────────────
   // 下拉控件只改草稿，点「查询」后一次性写入生效态；「重置」同时清空草稿与生效态
   const DEFAULT_STATUS_FILTER = ['正常', '托管', '歇业中', '未核实']
   const [dTimeRange, setDTimeRange] = useState<TimeRange>('month')
   const [dSpecificMonth, setDSpecificMonth] = useState('')
-  const [dRiskLevel, setDRiskLevel] = useState<'all' | 'major' | 'high' | 'medium' | 'low'>('all')
-  const [dEntityType, setDEntityType] = useState<'all' | 'production' | 'venue'>('all')
+  const [dRiskLevels, setDRiskLevels] = useState<RiskLevelValue[]>([])
+  const [showRiskDropdown, setShowRiskDropdown] = useState(false)
   const [dStatuses, setDStatuses] = useState<string[]>(DEFAULT_STATUS_FILTER)
-  const [dFireType, setDFireType] = useState<'all' | 'fireKey' | 'nineSmall' | 'general'>('all')
-  const [dTeam, setDTeam] = useState<string>('all')
   const [dExpert, setDExpert] = useState<string>('all')
   const [dPlaceCategory, setDPlaceCategory] = useState<string>('all')
+  // 新增筛选项草稿态
+  const [dProdSafety, setDProdSafety] = useState<string>('all')
+  const [dFireSafety, setDFireSafety] = useState<string>('all')
+  const [dUnitCategory, setDUnitCategory] = useState<string>('all')
+  const [dDepartment, setDDepartment] = useState<string>('all')
 
   const handleGlobalQuery = () => {
     setTimeRange(dTimeRange)
     setSpecificMonth(dSpecificMonth)
-    setRiskLevel(dRiskLevel)
-    setFilterEntityType(dEntityType)
+    setRiskLevels([...dRiskLevels])
     setFilterStatuses([...dStatuses])
-    setFilterFireType(dFireType)
-    setFilterTeam(dTeam)
     setFilterExpert(dExpert)
     setFilterPlaceCategory(dPlaceCategory)
+    // 所属部门复用工作组筛选，联动趋势图与日常监管图表
+    setFilterTeam(dDepartment)
+    setFilterProdSafety(dProdSafety)
+    setFilterFireSafety(dFireSafety)
+    setFilterUnitCategory(dUnitCategory)
+    setFilterDepartment(dDepartment)
   }
   const handleGlobalReset = () => {
     setTimeRange('month')
     setSpecificMonth('')
-    setRiskLevel('all')
-    setFilterEntityType('all')
+    setRiskLevels([])
     setFilterStatuses([...DEFAULT_STATUS_FILTER])
-    setFilterFireType('all')
-    setFilterTeam('all')
     setFilterExpert('all')
     setFilterPlaceCategory('all')
+    setFilterTeam('all')
+    setFilterProdSafety('all')
+    setFilterFireSafety('all')
+    setFilterUnitCategory('all')
+    setFilterDepartment('all')
     setDTimeRange('month')
     setDSpecificMonth('')
-    setDRiskLevel('all')
-    setDEntityType('all')
+    setDRiskLevels([])
     setDStatuses([...DEFAULT_STATUS_FILTER])
-    setDFireType('all')
-    setDTeam('all')
     setDExpert('all')
     setDPlaceCategory('all')
+    setDProdSafety('all')
+    setDFireSafety('all')
+    setDUnitCategory('all')
+    setDDepartment('all')
   }
 
-  // 责任主体分析 - 子 tab：企业看板 / 园区看板
-  const [stateSubTab, setStateSubTab] = useState<'enterprise' | 'park'>('enterprise')
+  // 人员履职统计 - 子 tab：人员履职统计 / 检查任务统计
+  const [dutySubTab, setDutySubTab] = useState<'duty' | 'special'>('duty')
   const changeLogDefault = useMemo(() => [
+    {
+      id: 46,
+      date: '2026-12-08',
+      location: '监管对象分析',
+      content: '删除「园区主体分析」子 tab，移除子 tab 切换栏，直接展示企业风险画像内容；「责任主体列表」更名为「企业列表」',
+      editing: false,
+    },
+    {
+      id: 45,
+      date: '2026-12-08',
+      location: '监管对象分析',
+      content: '全局筛选条件新增「专家」下拉，与自查自纠趋势图联动',
+      editing: false,
+    },
+    {
+      id: 44,
+      date: '2026-12-08',
+      location: '全局筛选栏（综合态势总览 / 履职与任务分析 / 监管对象分析）',
+      content: '1. 删除「责任主体类型」「消防类型」「工作组」筛选项\n2. 新增「生产经营安全分类」「消防安全分类」「单位类别」「所属部门」四个筛选项；其中「所属部门」复用工作组数据，联动趋势图与日常监管图表',
+      editing: false,
+    },
+    {
+      id: 43,
+      date: '2026-12-08',
+      location: '顶级页签',
+      content: '顶级页签「履职与任务管理」更名为「履职与任务分析」，「三方同步任务」更名为「三方同步任务分析」（含页面标题）',
+      editing: false,
+    },
+    {
+      id: 42,
+      date: '2026-12-08',
+      location: '顶级页签 / 子 tab',
+      content: '按平台定位统一命名体系：顶级页签「平台底数总览/人员履职统计/责任主体分析/检查及隐患数据/村社数据看板/三方同步任务看板」分别更名为「综合态势总览/履职与任务管理/监管对象分析/检查与隐患分析/村社网格态势/三方同步任务」；子 tab「工作履职统计/企业看板/园区看板」更名为「人员履职统计/企业风险画像/园区主体分析」',
+      editing: false,
+    },
+    {
+      id: 41,
+      date: '2026-12-07',
+      location: '人员履职统计',
+      content: '子 tab1 更名为「工作履职统计」，全局筛选条件移入该子 tab 内（检查任务统计子 tab 不展示筛选）',
+      editing: false,
+    },
+    {
+      id: 40,
+      date: '2026-12-07',
+      location: '人员履职统计',
+      content: '页面内容改为横向子 tab：tab1 人员履职统计（待办推送趋势 + 履职内容）、tab2 检查任务统计；原分隔线小节移除',
+      editing: false,
+    },
+    {
+      id: 39,
+      date: '2026-12-07',
+      location: '顶级页签 / 查宣一体',
+      content: '「查宣一体」页签及页面标题更名为「查宣一体专项」',
+      editing: false,
+    },
+    {
+      id: 38,
+      date: '2026-12-07',
+      location: '全局筛选栏',
+      content: '「风险」筛选项由单选下拉改为多选下拉（支持全选/清空），筛选逻辑同步为多等级并集',
+      editing: false,
+    },
+    {
+      id: 37,
+      date: '2026-12-07',
+      location: '责任主体分析 / 平台底数总览',
+      content: '1. 责任主体分析全局筛选去除「工作组」「专家」两项筛选\n2. 平台底数总览删除「风险等级分类统计」表格',
+      editing: false,
+    },
+    {
+      id: 36,
+      date: '2026-12-07',
+      location: '检查及隐患数据',
+      content: '「隐患明细列表」与「责任主体维度隐患统计」分页统一为 10 行/页，责任主体统计表改为全量数据分页展示',
+      editing: false,
+    },
+    {
+      id: 34,
+      date: '2026-12-07',
+      location: '顶级页签 / 人员履职统计',
+      content: '「检查任务统计」合并至「人员履职统计」页面下方展示，移除独立顶级页签；原 page=special 链接自动指向人员履职统计',
+      editing: false,
+    },
+    {
+      id: 33,
+      date: '2026-12-07',
+      location: '平台底数总览 / 检查及隐患数据',
+      content: '「标签隐患分析统计表（非实时数据，隔日更新）」从平台底数总览迁至「检查及隐患数据」页面最下方，标签编辑/筛选功能保留',
+      editing: false,
+    },
+    {
+      id: 32,
+      date: '2026-12-07',
+      location: '平台底数总览 / 总指标',
+      content: '检查次数指标组仅保留「检查次数」，删除「远程监管次数」「监督检查次数」及计算公式说明；保留「查看明细」入口',
+      editing: false,
+    },
+    {
+      id: 31,
+      date: '2026-12-07',
+      location: '人员履职统计 / 责任主体分析 / 检查任务统计',
+      content: '1. 「人员履职统计」「责任主体分析」复用「平台底数总览」的全局筛选栏\n2. 「检查任务统计」补充当前月 demo 任务数据；任务页签由「日常检查/专项检查/督查督办/抽检」调整为「周期性检查/专项检查」',
+      editing: false,
+    },
+    {
+      id: 30,
+      date: '2026-12-07',
+      location: '顶级页签 / 布局',
+      content: '左侧导航中「检查及隐患数据」调整至「村社数据看板」上方',
+      editing: false,
+    },
+    {
+      id: 29,
+      date: '2026-12-07',
+      location: '人员履职统计',
+      content: '顶部图表标题由「近一年日常监管数据统计」更名为「近一年待办推送数据统计」',
+      editing: false,
+    },
+    {
+      id: 28,
+      date: '2026-12-07',
+      location: '顶级页签 / 布局',
+      content: '1. 删除「日常监管」顶级页签\n2. 顶级页签由横向置顶布局改为左侧竖向导航布局（选中态左侧蓝色竖条、浅蓝底），内容区右侧自适应',
+      editing: false,
+    },
+    {
+      id: 27,
+      date: '2026-12-07',
+      location: '平台底数总览 / 顶级页签',
+      content: '1. 「趋势分析」中的「近一年日常监管数据统计」放至「人员履职统计」页最上方，「近一年单位每月自查自纠统计」放至「责任主体分析」页最上方\n2. 「责任主体分析」从维度 tab 单拎出来，升级为顶级页签，与平台底数总览平级\n3. 删除「趋势分析」「隐患详情」两个维度 tab\n4. 「行业分析」tab 标题去除，表格保留在平台底数总览下方\n5. 隐患详情/责任主体分析跳转目标同步更新至对应顶级页签',
+      editing: false,
+    },
+    {
+      id: 26,
+      date: '2026-12-07',
+      location: '平台底数总览 / 顶级页签',
+      content: '1. 「应急消防管理站看板」顶级页签更名为「平台底数总览」\n2. 责任主体总数指标卡更名为「责任主体总数（不含：市场内低风险责任主体）」，卡内新增「比昨日/上周/上月新增XX户」（周期以下拉切换）\n3. 「组织与人员」维度 tab 升级为顶级页签「人员履职统计」，「任务计划」维度 tab 升级为顶级页签「检查任务统计」，与平台底数总览平级',
+      editing: false,
+    },
+    {
+      id: 25,
+      date: '2026-12-07',
+      location: '应急消防管理站看板',
+      content: '将「日常监管」tab 下的图表（概览 / 五维分析 / 占比分析）放至看板总指标卡下方、维度页签上方，跟随看板全局筛选联动；原日常监管 tab 保留',
+      editing: false,
+    },
+    {
+      id: 24,
+      date: '2026-12-07',
+      location: '组织与人员 / 行业分析',
+      content: '1. 组织与人员：删除「（三）检查人员绩效明细」模块\n2. 行业分析：删除「责任主体类型统计表」「消防场所风险等级分类统计表」；「工业企业风险等级分类统计表」更名为「风险等级分类统计」，删除「整改指令书」「复查整改数」两列，新增「高频问题 Top3」列',
+      editing: false,
+    },
+    {
+      id: 23,
+      date: '2026-12-07',
+      location: '检查及隐患数据',
+      content: '页面标题右侧新增「修改记录」按钮与弹窗：内置今天的全部改动作为初始记录，支持日期/模块/内容自定义编辑及在线新增，独立持久化到 localStorage',
+      editing: false,
+    },
+    {
+      id: 22,
+      date: '2026-12-07',
+      location: '检查及隐患数据',
+      content: '1. 检查人员统计表新增分页，每页 10 行，合计行固定在表格底部\n2. 隐患详情去除「隐患详情」标题；筛选项并入「隐患明细列表」内；删除「来源」筛选项；表格及导出的「来源」列改为「检查方式」',
+      editing: false,
+    },
+    {
+      id: 21,
+      date: '2026-12-07',
+      location: '检查及隐患数据',
+      content: '1. 页签及页面标题「检查数据统计」更名为「检查及隐患数据」\n2. 「按检查方式统计」更名为「各检查方式产生的隐患统计表」，「按人员统计」更名为「检查人员统计表」\n3. 检查人员统计表：检查人员列与所属部门列互换位置（检查人员在前），导出同步',
+      editing: false,
+    },
+    {
+      id: 20,
+      date: '2026-12-07',
+      location: '检查数据统计',
+      content: '将「趋势分析」tab 的「近一年隐患数量趋势」图迁移至「检查数据统计」，放在筛选条件下方、「按检查方式统计」上方，并联动全局「隐患等级」筛选',
+      editing: false,
+    },
+    {
+      id: 19,
+      date: '2026-12-07',
+      location: '检查数据统计',
+      content: '1. 将「隐患详情」tab 的隐患明细列表与责任主体维度隐患统计表迁移至「检查数据统计」，放在「按人员统计」表下方\n2. 全局筛选栏新增「隐患等级」下拉（全部/重大事故隐患/一般事故隐患），驱动下方隐患详情表格',
+      editing: false,
+    },
     {
       id: 18,
       date: '2026-11-26',
@@ -845,9 +1095,9 @@ export function StationChiefV2Dashboard() {
     setSearchParams({ tab: key })
   }
 
-  // 跳转到隐患维度并设置筛选条件
+  // 跳转到「检查及隐患数据」顶级页签并设置筛选条件（原隐患详情 tab 内容已迁移至此）
   const handleNavigateToHazard = (params: HazardNavigateParams) => {
-    const newParams: Record<string, string> = { tab: 'hazard' }
+    const newParams: Record<string, string> = { page: 'ai-glasses' }
     if (params.teamName) newParams.teamName = params.teamName
     if (params.enterpriseName) newParams.enterpriseName = params.enterpriseName
     if (params.enterpriseIds && params.enterpriseIds.length > 0) newParams.enterpriseIds = params.enterpriseIds.join(',')
@@ -857,9 +1107,9 @@ export function StationChiefV2Dashboard() {
     setSearchParams(newParams)
   }
 
-  // 跳转到企业状态维度并设置筛选条件
+  // 跳转到「责任主体分析」顶级页签并设置筛选条件
   const handleNavigateToState = (params: { teamName?: string; riskLevel?: RiskLevel }) => {
-    const newParams: Record<string, string> = { tab: 'state' }
+    const newParams: Record<string, string> = { page: 'state' }
     if (params.teamName) newParams.teamName = params.teamName
     if (params.riskLevel && params.riskLevel !== 'all') newParams.riskLevel = params.riskLevel
     setSearchParams(newParams)
@@ -958,289 +1208,8 @@ export function StationChiefV2Dashboard() {
     )
   }
 
-  return (
-    <div style={{ padding: '24px', maxWidth: 1400, margin: '0 auto' }}>
-      {/* 顶级页面切换 */}
-      <div style={{
-        display: 'flex',
-        gap: 0,
-        marginBottom: 16,
-        borderBottom: '2px solid #E5E7EB',
-        background: 'white',
-      }}>
-        <button
-          onClick={() => setSearchParams({})}
-          style={{
-            padding: '10px 20px',
-            border: 'none',
-            borderBottom: topPage === 'station' ? '2px solid #4F46E5' : '2px solid transparent',
-            marginBottom: -2,
-            background: 'transparent',
-            color: topPage === 'station' ? '#4F46E5' : '#6B7280',
-            cursor: 'pointer',
-            fontSize: 14,
-            fontWeight: topPage === 'station' ? 700 : 500,
-            whiteSpace: 'nowrap',
-          }}
-        >
-          应急消防管理站看板
-        </button>
-        <button
-          onClick={() => setSearchParams({ page: 'daily' })}
-          style={{
-            padding: '10px 20px',
-            border: 'none',
-            borderBottom: topPage === 'daily' ? '2px solid #4F46E5' : '2px solid transparent',
-            marginBottom: -2,
-            background: 'transparent',
-            color: topPage === 'daily' ? '#4F46E5' : '#6B7280',
-            cursor: 'pointer',
-            fontSize: 14,
-            fontWeight: topPage === 'daily' ? 700 : 500,
-            whiteSpace: 'nowrap',
-          }}
-        >
-          日常监管
-        </button>
-        <button
-          onClick={() => setSearchParams({ page: 'yuzhi' })}
-          style={{
-            padding: '10px 20px',
-            border: 'none',
-            borderBottom: topPage === 'yuzhi' ? '2px solid #4F46E5' : '2px solid transparent',
-            marginBottom: -2,
-            background: 'transparent',
-            color: topPage === 'yuzhi' ? '#4F46E5' : '#6B7280',
-            cursor: 'pointer',
-            fontSize: 14,
-            fontWeight: topPage === 'yuzhi' ? 700 : 500,
-            whiteSpace: 'nowrap',
-          }}
-        >
-          村社数据看板
-        </button>
-        <button
-          onClick={() => setSearchParams({ page: 'yuzhi-sync' })}
-          style={{
-            padding: '10px 20px',
-            border: 'none',
-            borderBottom: topPage === 'yuzhi-sync' ? '2px solid #4F46E5' : '2px solid transparent',
-            marginBottom: -2,
-            background: 'transparent',
-            color: topPage === 'yuzhi-sync' ? '#4F46E5' : '#6B7280',
-            cursor: 'pointer',
-            fontSize: 14,
-            fontWeight: topPage === 'yuzhi-sync' ? 700 : 500,
-            whiteSpace: 'nowrap',
-          }}
-        >
-          三方同步任务看板
-        </button>
-        <button
-          onClick={() => setSearchParams({ page: 'ai-glasses' })}
-          style={{
-            padding: '10px 20px',
-            border: 'none',
-            borderBottom: topPage === 'ai-glasses' ? '2px solid #4F46E5' : '2px solid transparent',
-            marginBottom: -2,
-            background: 'transparent',
-            color: topPage === 'ai-glasses' ? '#4F46E5' : '#6B7280',
-            cursor: 'pointer',
-            fontSize: 14,
-            fontWeight: topPage === 'ai-glasses' ? 700 : 500,
-            whiteSpace: 'nowrap',
-          }}
-        >
-          检查数据统计
-        </button>
-        <button
-          onClick={() => setSearchParams({ page: 'chaxuan-yiti' })}
-          style={{
-            padding: '10px 20px',
-            border: 'none',
-            borderBottom: topPage === 'chaxuan-yiti' ? '2px solid #4F46E5' : '2px solid transparent',
-            marginBottom: -2,
-            background: 'transparent',
-            color: topPage === 'chaxuan-yiti' ? '#4F46E5' : '#6B7280',
-            cursor: 'pointer',
-            fontSize: 14,
-            fontWeight: topPage === 'chaxuan-yiti' ? 700 : 500,
-            whiteSpace: 'nowrap',
-          }}
-        >
-          查宣一体
-        </button>
-      </div>
-
-      {topPage === 'daily' ? (
-        <>
-          <PageHeader title="日常监管" />
-          {/* 日常监管 - 全局筛选条件 */}
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            marginBottom: 12,
-            flexWrap: 'wrap',
-          }}>
-            {/* 村社筛选 */}
-            <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-              <span style={{ fontSize: 12, color: '#9CA3AF' }}>村社:</span>
-              <select
-                value={dailyVillage}
-                onChange={e => setDailyVillage(e.target.value)}
-                style={dailySelectStyle(dailyVillage !== 'all')}
-              >
-                <option value="all">全部</option>
-                {villages.map(v => (
-                  <option key={v} value={v}>{v}</option>
-                ))}
-              </select>
-            </div>
-
-            <div style={{ width: 1, height: 20, background: '#E5E7EB' }} />
-
-            {/* 风险等级筛选 */}
-            <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-              <span style={{ fontSize: 12, color: '#9CA3AF' }}>风险:</span>
-              <select
-                value={riskLevel}
-                onChange={e => setRiskLevel(e.target.value as any)}
-                style={dailySelectStyle(riskLevel !== 'all')}
-              >
-                <option value="all">全部</option>
-                <option value="major">重大风险</option>
-                <option value="high">较大风险</option>
-                <option value="medium">一般风险</option>
-                <option value="low">低风险</option>
-              </select>
-            </div>
-
-            <div style={{ width: 1, height: 20, background: '#E5E7EB' }} />
-
-            {/* 责任主体类型筛选 */}
-            <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-              <span style={{ fontSize: 12, color: '#9CA3AF' }}>责任主体类型:</span>
-              <select
-                value={filterEntityType}
-                onChange={e => setFilterEntityType(e.target.value as any)}
-                style={dailySelectStyle(filterEntityType !== 'all')}
-              >
-                <option value="all">全部</option>
-                <option value="production">生产企业</option>
-                <option value="venue">消防场所</option>
-              </select>
-            </div>
-
-            <div style={{ width: 1, height: 20, background: '#E5E7EB' }} />
-
-            {/* 消防类型筛选 */}
-            <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-              <span style={{ fontSize: 12, color: '#9CA3AF' }}>消防类型:</span>
-              <select
-                value={filterFireType}
-                onChange={e => setFilterFireType(e.target.value as any)}
-                style={dailySelectStyle(filterFireType !== 'all')}
-              >
-                <option value="all">全部</option>
-                <option value="fireKey">消防重点单位</option>
-                <option value="nineSmall">九小场所</option>
-                <option value="general">一般单位</option>
-              </select>
-            </div>
-
-            <div style={{ width: 1, height: 20, background: '#E5E7EB' }} />
-
-            {/* 专家筛选 */}
-            <select
-              value={filterExpert}
-              onChange={e => setFilterExpert(e.target.value)}
-              style={{ ...dailySelectStyle(filterExpert !== 'all'), minWidth: 100 }}
-            >
-              <option value="all">全部专家</option>
-              {experts.map(exp => (
-                <option key={exp.id} value={exp.name}>{exp.name}</option>
-              ))}
-            </select>
-
-            {/* 工作组筛选 */}
-            <select
-              value={filterTeam}
-              onChange={e => setFilterTeam(e.target.value)}
-              style={{ ...dailySelectStyle(filterTeam !== 'all'), minWidth: 120 }}
-            >
-              <option value="all">全部工作组</option>
-              {workGroups.map(wg => (
-                <option key={wg.id} value={wg.name}>{wg.name}</option>
-              ))}
-            </select>
-
-            {/* 状态筛选 */}
-            <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-              <span style={{ fontSize: 12, color: '#9CA3AF' }}>状态:</span>
-              <select
-                value={dailyStatus}
-                onChange={e => setDailyStatus(e.target.value)}
-                style={dailySelectStyle(dailyStatus !== 'all')}
-              >
-                <option value="all">全部</option>
-                <option value="在业">在业</option>
-                <option value="停产">停产</option>
-                <option value="注销">注销</option>
-              </select>
-            </div>
-
-            {/* 重置筛选 */}
-            {(dailyVillage !== 'all' || riskLevel !== 'all' || filterEntityType !== 'all' || filterFireType !== 'all' || filterExpert !== 'all' || filterTeam !== 'all' || dailyStatus !== 'all') && (
-              <button
-                onClick={() => { setDailyVillage('all'); setRiskLevel('all'); setFilterEntityType('all'); setFilterFireType('all'); setFilterExpert('all'); setFilterTeam('all'); setDailyStatus('all') }}
-                style={{
-                  padding: '2px 8px',
-                  border: '1px solid #D1D5DB',
-                  borderRadius: 4,
-                  background: 'white',
-                  color: '#6B7280',
-                  fontSize: 12,
-                  cursor: 'pointer',
-                }}
-              >
-                重置
-              </button>
-            )}
-          </div>
-          <DailySupervisionDimension
-            filters={{ village: dailyVillage, risk: riskLevel, entityType: filterEntityType, fireType: filterFireType, expert: filterExpert, team: filterTeam, status: dailyStatus }}
-            options={{ villages, workGroups: workGroups.map(w => w.name), experts: experts.map(e => e.name) }}
-          />
-        </>
-      ) : topPage === 'yuzhi' ? (
-        <YuzhiSyncDimension />
-      ) : topPage === 'yuzhi-sync' ? (
-        <YuzhiSyncDashboard />
-      ) : topPage === 'ai-glasses' ? (
-        <AiGlassesDashboard />
-      ) : topPage === 'chaxuan-yiti' ? (
-        <ChaxuanYitiDashboard />
-      ) : (
-        <>
-      <PageHeader
-        title="应急消防管理站看板"
-        actions={
-          <button
-            onClick={() => setShowChangelog(true)}
-            style={{
-              display: 'flex', alignItems: 'center', gap: 4,
-              padding: '4px 10px', borderRadius: 6, border: '1px solid #E5E7EB',
-              background: '#F9FAFB', color: '#6B7280',
-              fontSize: 12, cursor: 'pointer', fontWeight: 500,
-              whiteSpace: 'nowrap',
-            }}
-          >
-            📝 修改记录
-          </button>
-        }
-      />
-
+  const renderGlobalFilterBar = (showTeamExpert: boolean) => (
+    <>
       {/* 时间范围筛选（置顶，在指标卡片上方） */}
       <div style={{
         display: 'flex',
@@ -1296,52 +1265,62 @@ export function StationChiefV2Dashboard() {
 
         <div style={{ width: 1, height: 20, background: '#E5E7EB' }} />
 
-        {/* 风险等级筛选 */}
-        <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-          <span style={{ fontSize: 12, color: '#9CA3AF' }}>风险:</span>
-          <select
-            value={dRiskLevel}
-            onChange={e => setDRiskLevel(e.target.value as any)}
-            style={{
-              padding: '2px 8px',
-              border: '1px solid #D1D5DB',
-              borderRadius: 4,
-              fontSize: 12,
-              color: dRiskLevel !== 'all' ? '#4F46E5' : '#6B7280',
-              background: 'white',
-              outline: 'none',
-            }}
-          >
-            <option value="all">全部</option>
-            <option value="major">重大风险</option>
-            <option value="high">较大风险</option>
-            <option value="medium">一般风险</option>
-            <option value="low">低风险</option>
-          </select>
-        </div>
-
-        <div style={{ width: 1, height: 20, background: '#E5E7EB' }} />
-
-        {/* 责任主体类型筛选 */}
-        <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-          <span style={{ fontSize: 12, color: '#9CA3AF' }}>责任主体类型:</span>
-          <select
-            value={dEntityType}
-            onChange={e => setDEntityType(e.target.value as any)}
-            style={{
-              padding: '2px 8px',
-              border: '1px solid #D1D5DB',
-              borderRadius: 4,
-              fontSize: 12,
-              color: dEntityType !== 'all' ? '#4F46E5' : '#6B7280',
-              background: 'white',
-              outline: 'none',
-            }}
-          >
-            <option value="all">全部</option>
-            <option value="production">生产企业</option>
-            <option value="venue">消防场所</option>
-          </select>
+        {/* 风险等级多选筛选 */}
+        <div style={{ position: 'relative' }}>
+          <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+            <span style={{ fontSize: 12, color: '#9CA3AF' }}>风险:</span>
+            <button
+              onClick={() => setShowRiskDropdown(!showRiskDropdown)}
+              style={{
+                padding: '2px 8px',
+                border: '1px solid #D1D5DB',
+                borderRadius: 4,
+                background: dRiskLevels.length > 0 && dRiskLevels.length < RISK_LEVEL_OPTIONS.length ? '#EEF2FF' : 'white',
+                color: dRiskLevels.length > 0 && dRiskLevels.length < RISK_LEVEL_OPTIONS.length ? '#4F46E5' : '#6B7280',
+                fontSize: 12,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+                minWidth: 80,
+              }}
+            >
+              {dRiskLevels.length === 0 || dRiskLevels.length === RISK_LEVEL_OPTIONS.length ? '全部' : `${dRiskLevels.length}项`}
+            </button>
+          </div>
+          {showRiskDropdown && (
+            <>
+              <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, zIndex: 99 }} onClick={() => setShowRiskDropdown(false)} />
+              <div style={{
+                position: 'absolute', top: '100%', left: 0, marginTop: 4, zIndex: 100,
+                background: 'white', border: '1px solid #E5E7EB', borderRadius: 6,
+                boxShadow: '0 4px 16px rgba(0,0,0,0.1)', padding: '8px 12px', minWidth: 160,
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6, paddingBottom: 6, borderBottom: '1px solid #F3F4F6' }}>
+                  <button
+                    onClick={() => setDRiskLevels(RISK_LEVEL_OPTIONS.map(o => o.value))}
+                    style={{ padding: '1px 6px', fontSize: 11, border: '1px solid #D1D5DB', borderRadius: 3, background: 'white', color: '#6B7280', cursor: 'pointer' }}
+                  >
+                    全选
+                  </button>
+                  <button
+                    onClick={() => setDRiskLevels([])}
+                    style={{ padding: '1px 6px', fontSize: 11, border: '1px solid #D1D5DB', borderRadius: 3, background: 'white', color: '#6B7280', cursor: 'pointer' }}
+                  >
+                    清空
+                  </button>
+                </div>
+                {RISK_LEVEL_OPTIONS.map(o => (
+                  <label
+                    key={o.value}
+                    style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '3px 0', fontSize: 12, color: '#374151', cursor: 'pointer' }}
+                    onClick={() => setDRiskLevels(prev => prev.includes(o.value) ? prev.filter(v => v !== o.value) : [...prev, o.value])}
+                  >
+                    <input type="checkbox" checked={dRiskLevels.includes(o.value)} onChange={() => {}} style={{ width: 14, height: 14, cursor: 'pointer' }} />
+                    {o.label}
+                  </label>
+                ))}
+              </div>
+            </>
+          )}
         </div>
 
         <div style={{ width: 1, height: 20, background: '#E5E7EB' }} />
@@ -1406,31 +1385,6 @@ export function StationChiefV2Dashboard() {
 
         <div style={{ width: 1, height: 20, background: '#E5E7EB' }} />
 
-        {/* 消防类型筛选 */}
-        <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-          <span style={{ fontSize: 12, color: '#9CA3AF' }}>消防类型:</span>
-          <select
-            value={dFireType}
-            onChange={e => setDFireType(e.target.value as any)}
-            style={{
-              padding: '2px 8px',
-              border: '1px solid #D1D5DB',
-              borderRadius: 4,
-              fontSize: 12,
-              color: dFireType !== 'all' ? '#4F46E5' : '#6B7280',
-              background: 'white',
-              outline: 'none',
-            }}
-          >
-            <option value="all">全部</option>
-            <option value="fireKey">消防重点单位</option>
-            <option value="nineSmall">九小场所</option>
-            <option value="general">一般单位</option>
-          </select>
-        </div>
-
-        <div style={{ width: 1, height: 20, background: '#E5E7EB' }} />
-
         {/* 企业场所分类筛选 */}
         <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
           <span style={{ fontSize: 12, color: '#9CA3AF' }}>企业场所分类:</span>
@@ -1457,26 +1411,83 @@ export function StationChiefV2Dashboard() {
 
         <div style={{ width: 1, height: 20, background: '#E5E7EB' }} />
 
-        {/* 工作组筛选 */}
-        <select
-          value={dTeam}
-          onChange={e => setDTeam(e.target.value)}
-          style={{
-            padding: '2px 8px',
-            border: '1px solid #D1D5DB',
-            borderRadius: 4,
-            fontSize: 12,
-            color: dTeam !== 'all' ? '#4F46E5' : '#6B7280',
-            background: 'white',
-            outline: 'none',
-            minWidth: 120,
-          }}
-        >
-          <option value="all">全部工作组</option>
-          {workGroups.map(wg => (
-            <option key={wg.id} value={wg.name}>{wg.name}</option>
-          ))}
-        </select>
+        {/* 生产经营安全分类筛选 */}
+        <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+          <span style={{ fontSize: 12, color: '#9CA3AF' }}>生产经营安全分类:</span>
+          <select
+            value={dProdSafety}
+            onChange={e => setDProdSafety(e.target.value)}
+            style={{
+              padding: '2px 8px', border: '1px solid #D1D5DB', borderRadius: 4,
+              fontSize: 12, color: dProdSafety !== 'all' ? '#4F46E5' : '#6B7280',
+              background: 'white', outline: 'none', minWidth: 130,
+            }}
+          >
+            <option value="all">全部</option>
+            {PROD_SAFETY_OPTIONS.map(o => <option key={o} value={o}>{o}</option>)}
+          </select>
+        </div>
+
+        <div style={{ width: 1, height: 20, background: '#E5E7EB' }} />
+
+        {/* 消防安全分类筛选 */}
+        <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+          <span style={{ fontSize: 12, color: '#9CA3AF' }}>消防安全分类:</span>
+          <select
+            value={dFireSafety}
+            onChange={e => setDFireSafety(e.target.value)}
+            style={{
+              padding: '2px 8px', border: '1px solid #D1D5DB', borderRadius: 4,
+              fontSize: 12, color: dFireSafety !== 'all' ? '#4F46E5' : '#6B7280',
+              background: 'white', outline: 'none', minWidth: 140,
+            }}
+          >
+            <option value="all">全部</option>
+            {FIRE_SAFETY_OPTIONS.map(o => <option key={o} value={o}>{o}</option>)}
+          </select>
+        </div>
+
+        <div style={{ width: 1, height: 20, background: '#E5E7EB' }} />
+
+        {/* 单位类别筛选 */}
+        <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+          <span style={{ fontSize: 12, color: '#9CA3AF' }}>单位类别:</span>
+          <select
+            value={dUnitCategory}
+            onChange={e => setDUnitCategory(e.target.value)}
+            style={{
+              padding: '2px 8px', border: '1px solid #D1D5DB', borderRadius: 4,
+              fontSize: 12, color: dUnitCategory !== 'all' ? '#4F46E5' : '#6B7280',
+              background: 'white', outline: 'none', minWidth: 150,
+            }}
+          >
+            <option value="all">全部</option>
+            {UNIT_CATEGORY_OPTIONS.map(o => <option key={o} value={o}>{o}</option>)}
+          </select>
+        </div>
+
+        <div style={{ width: 1, height: 20, background: '#E5E7EB' }} />
+
+        {/* 所属部门筛选 */}
+        <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+          <span style={{ fontSize: 12, color: '#9CA3AF' }}>所属部门:</span>
+          <select
+            value={dDepartment}
+            onChange={e => setDDepartment(e.target.value)}
+            style={{
+              padding: '2px 8px', border: '1px solid #D1D5DB', borderRadius: 4,
+              fontSize: 12, color: dDepartment !== 'all' ? '#4F46E5' : '#6B7280',
+              background: 'white', outline: 'none', minWidth: 110,
+            }}
+          >
+            <option value="all">全部</option>
+            {DEPARTMENT_OPTIONS.map(o => <option key={o} value={o}>{o}</option>)}
+          </select>
+        </div>
+
+        {showTeamExpert && (
+        <>
+        <div style={{ width: 1, height: 20, background: '#E5E7EB' }} />
 
         {/* 专家筛选 */}
         <select
@@ -1498,6 +1509,8 @@ export function StationChiefV2Dashboard() {
             <option key={exp.id} value={exp.name}>{exp.name}</option>
           ))}
         </select>
+        </>
+        )}
 
         {/* 查询 / 重置（置于所有筛选条件最右侧） */}
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -1532,6 +1545,166 @@ export function StationChiefV2Dashboard() {
           </button>
         </div>
       </div>
+    </>
+  )
+
+  return (
+    <div style={{ padding: '24px', maxWidth: 1600, margin: '0 auto', display: 'flex', gap: 24, alignItems: 'flex-start' }}>
+      {/* 顶级页面切换 - 左侧竖向导航 */}
+      <div style={{
+        width: 176,
+        flexShrink: 0,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 2,
+        padding: '8px 0',
+        background: 'white',
+        border: '1px solid #E5E7EB',
+        borderRadius: 8,
+        position: 'sticky',
+        top: 24,
+      }}>
+        <button
+          onClick={() => setSearchParams({})}
+          style={topNavBtnStyle(topPage === 'station')}
+        >
+          综合态势总览
+        </button>
+        <button
+          onClick={() => setSearchParams({ page: 'duty' })}
+          style={topNavBtnStyle(topPage === 'duty')}
+        >
+          履职与任务分析
+        </button>
+        <button
+          onClick={() => setSearchParams({ page: 'state' })}
+          style={topNavBtnStyle(topPage === 'state')}
+        >
+          监管对象分析
+        </button>
+        <button
+          onClick={() => setSearchParams({ page: 'ai-glasses' })}
+          style={topNavBtnStyle(topPage === 'ai-glasses')}
+        >
+          检查与隐患分析
+        </button>
+        <button
+          onClick={() => setSearchParams({ page: 'yuzhi' })}
+          style={topNavBtnStyle(topPage === 'yuzhi')}
+        >
+          村社网格态势
+        </button>
+        <button
+          onClick={() => setSearchParams({ page: 'yuzhi-sync' })}
+          style={topNavBtnStyle(topPage === 'yuzhi-sync')}
+        >
+          三方同步任务分析
+        </button>
+        <button
+          onClick={() => setSearchParams({ page: 'chaxuan-yiti' })}
+          style={topNavBtnStyle(topPage === 'chaxuan-yiti')}
+        >
+          查宣一体专项
+        </button>
+      </div>
+
+      {/* 右侧内容区 */}
+      <div style={{ flex: 1, minWidth: 0 }}>
+      {topPage === 'duty' ? (
+        <>
+          <PageHeader title="履职与任务分析" />
+          {/* 履职与任务分析 - 子 tab 切换 */}
+          <div style={{
+            display: 'flex',
+            gap: 0,
+            marginBottom: 16,
+            borderBottom: '2px solid #E5E7EB',
+            background: 'white',
+          }}>
+            {[
+              { key: 'duty', label: '人员履职统计' },
+              { key: 'special', label: '检查任务统计' },
+            ].map(sub => {
+              const isActive = dutySubTab === sub.key
+              return (
+                <button
+                  key={sub.key}
+                  onClick={() => setDutySubTab(sub.key as 'duty' | 'special')}
+                  style={{
+                    padding: '8px 18px',
+                    border: 'none',
+                    borderBottom: isActive ? '2px solid #4F46E5' : '2px solid transparent',
+                    marginBottom: -2,
+                    background: 'transparent',
+                    color: isActive ? '#4F46E5' : '#6B7280',
+                    cursor: 'pointer',
+                    fontSize: 13,
+                    fontWeight: isActive ? 700 : 500,
+                    transition: 'color 0.15s, border-color 0.15s',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {sub.label}
+                </button>
+              )
+            })}
+          </div>
+
+          {dutySubTab === 'duty' && (
+            <>
+              {/* 筛选条件仅在工作履职统计子 tab 内展示 */}
+              {renderGlobalFilterBar(true)}
+              {/* 近一年待办推送数据统计：从「趋势分析」迁至人员履职统计最上方 */}
+              <ExpertTodoTrendChart filterTeam={filterTeam} filterExpert={filterExpert} filterEnterprise={filterEnterprise} filterIndustry={filterIndustry} />
+              <DutyDimension dateRange={dateRange} riskLevels={riskLevels} timeRange={timeRange} selectedKpi={selectedKpi} setSelectedKpi={setSelectedKpi} onNavigateToHazard={handleNavigateToHazard} onNavigateToState={handleNavigateToState} filterEntityType={filterEntityType} />
+            </>
+          )}
+
+          {dutySubTab === 'special' && (
+            <SpecialDimension dateRange={dateRange} riskLevels={riskLevels} timeRange={timeRange} selectedKpi={selectedKpi} onNavigateToHazard={handleNavigateToHazard} filterEntityType={filterEntityType} />
+          )}
+        </>
+      ) : topPage === 'state' ? (
+        <>
+          <PageHeader title="监管对象分析" />
+          {renderGlobalFilterBar(true)}
+          {/* 近一年单位每月自查自纠统计：从「趋势分析」迁至责任主体分析最上方 */}
+          <SelfCheckTrendChart filterTeam={filterTeam} filterExpert={filterExpert} filterEnterprise={filterEnterprise} filterIndustry={filterIndustry} />
+          {/* 园区主体分析 tab 已删除，企业风险画像内容直接展示 */}
+          <StateDimension dateRange={dateRange} timeRange={timeRange} filterEntityType={filterEntityType} placeCategory={filterPlaceCategory} navigateParams={{
+            teamName: searchParams.get('teamName') || undefined,
+            enterpriseName: searchParams.get('enterpriseName') || undefined,
+          }} />
+        </>
+      ) : topPage === 'yuzhi' ? (
+        <YuzhiSyncDimension />
+      ) : topPage === 'yuzhi-sync' ? (
+        <YuzhiSyncDashboard />
+      ) : topPage === 'ai-glasses' ? (
+        <AiGlassesDashboard />
+      ) : topPage === 'chaxuan-yiti' ? (
+        <ChaxuanYitiDashboard />
+      ) : (
+        <>
+      <PageHeader
+        title="综合态势总览"
+        actions={
+          <button
+            onClick={() => setShowChangelog(true)}
+            style={{
+              display: 'flex', alignItems: 'center', gap: 4,
+              padding: '4px 10px', borderRadius: 6, border: '1px solid #E5E7EB',
+              background: '#F9FAFB', color: '#6B7280',
+              fontSize: 12, cursor: 'pointer', fontWeight: 500,
+              whiteSpace: 'nowrap',
+            }}
+          >
+            📝 修改记录
+          </button>
+        }
+      />
+
+      {renderGlobalFilterBar(true)}
 
       {/* KPI 指标卡片 - 第一行：安全责任主体 / 检查次数 / 覆盖户数 / 检查单 */}
       <div style={{
@@ -1540,12 +1713,26 @@ export function StationChiefV2Dashboard() {
         marginBottom: 8,
         alignItems: 'stretch',
       }}>
-        {/* 安全责任主体总数 */}
+        {/* 责任主体总数（不含：市场内低风险责任主体） */}
         <div style={{ flex: '0 0 auto', background: 'white', borderRadius: 8, padding: '10px 14px', border: '1px solid #9CA3AF', display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center' }}>
-          <div style={{ fontSize: 11, color: '#6B7280', marginBottom: 2, whiteSpace: 'nowrap' }}>安全责任主体总数 ⓘ</div>
+          <div style={{ fontSize: 11, color: '#6B7280', marginBottom: 2, whiteSpace: 'nowrap' }}>责任主体总数（不含：市场内低风险责任主体） ⓘ</div>
           <div style={{ fontSize: 18, fontWeight: 700, color: '#1D4ED8', lineHeight: 1.2 }}>{enterprises.length.toLocaleString()} <span style={{ fontSize: 12, fontWeight: 400, color: '#9CA3AF' }}>家</span></div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 3, marginTop: 3, fontSize: 10, color: '#6B7280', whiteSpace: 'nowrap' }}>
+            <span>比</span>
+            <select
+              value={subjectGrowthPeriod}
+              onChange={e => setSubjectGrowthPeriod(e.target.value as 'yesterday' | 'week' | 'month')}
+              onClick={e => e.stopPropagation()}
+              style={{ padding: '0 2px', border: '1px solid #D1D5DB', borderRadius: 3, fontSize: 10, color: '#374151', background: 'white', outline: 'none', cursor: 'pointer' }}
+            >
+              <option value="yesterday">昨日</option>
+              <option value="week">上周</option>
+              <option value="month">上月</option>
+            </select>
+            <span>新增 <span style={{ color: '#DC2626', fontWeight: 600 }}>{subjectGrowthValue}</span> 户</span>
+          </div>
         </div>
-        {/* 检查次数组 */}
+        {/* 检查次数 */}
         <div style={{
           flex: 1,
           border: '1px solid #FED7AA',
@@ -1557,11 +1744,7 @@ export function StationChiefV2Dashboard() {
           gap: 4,
           minWidth: 0,
         }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 4, borderBottom: '1px dashed #FED7AA' }}>
-            <div style={{ width: 56 }} />
-            <div style={{ fontSize: 11, color: '#B45309', textAlign: 'center', fontWeight: 600, whiteSpace: 'nowrap' }}>
-              检查次数 = 远程监管次数 + 监督检查次数
-            </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', paddingBottom: 4, borderBottom: '1px dashed #FED7AA' }}>
             <button
               onClick={(e) => { e.stopPropagation(); setCheckDetailPage(0); setShowCheckDetail(true) }}
               style={{
@@ -1590,18 +1773,6 @@ export function StationChiefV2Dashboard() {
               item={{ key: 'checkCount', label: '检查次数', value: 8240, unit: '次', color: '#B45309', tip: '点击查看检查次数明细' }}
               compact
               onCustomClick={() => { setCheckDetailPage(0); setShowCheckDetail(true) }}
-            />
-            <KpiCard
-              selectedKpi={selectedKpi}
-              setSelectedKpi={setSelectedKpi}
-              item={{ key: 'dailyCheckCount', label: '远程监管次数', value: 5120, unit: '次', color: '#D97706' }}
-              compact
-            />
-            <KpiCard
-              selectedKpi={selectedKpi}
-              setSelectedKpi={setSelectedKpi}
-              item={{ key: 'inspectCheckCount', label: '监督检查次数', value: 3120, unit: '次', color: '#92400E' }}
-              compact
             />
           </div>
         </div>
@@ -1789,132 +1960,10 @@ export function StationChiefV2Dashboard() {
         </div>
       </div>
 
-      {/* 维度切换按钮（在筛选区下方） */}
-      <div style={{
-        display: 'flex',
-        gap: 0,
-        marginBottom: 16,
-        borderBottom: '2px solid #E5E7EB',
-        background: 'white',
-      }}>
-        {[
-          { key: 'duty', label: '组织与人员' },
-          { key: 'industry', label: '行业分析' },
-          { key: 'special', label: '任务计划' },
-          { key: 'state', label: '责任主体分析' },
-          { key: 'hazard', label: '隐患详情' },
-          { key: 'trend', label: '趋势分析' },
-        ].map(tab => {
-          const isActive = dimension === tab.key
-          return (
-            <div key={tab.key} style={{ display: 'flex', alignItems: 'center' }}>
-              <button
-                onClick={() => handleDimensionChange(tab.key as Dimension)}
-                style={{
-                  padding: '10px 20px',
-                  border: 'none',
-                  borderBottom: isActive ? '2px solid #4F46E5' : '2px solid transparent',
-                  marginBottom: -2,
-                  background: 'transparent',
-                  color: isActive ? '#4F46E5' : '#6B7280',
-                  cursor: 'pointer',
-                  fontSize: 13,
-                  fontWeight: isActive ? 700 : 500,
-                  letterSpacing: isActive ? 0.2 : 0,
-                  transition: 'color 0.15s, border-color 0.15s',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {tab.label}
-              </button>
-              {tab.key === 'special' && isActive && (
-                <button
-                  onClick={() => setShowChangelog(true)}
-                  title="查看任务计划修改记录"
-                  style={{
-                    padding: '4px 8px', border: '1px solid #E5E7EB', borderRadius: 6,
-                    background: 'white', color: '#9CA3AF', fontSize: 12, cursor: 'pointer',
-                    display: 'flex', alignItems: 'center', marginLeft: 4, marginBottom: -2,
-                  }}
-                >
-                  📝
-                </button>
-              )}
-            </div>
-          )
-        })}
+      {/* 日常监管图表（概览 / 五维分析 / 占比分析）：从「日常监管」tab 迁至总指标下方、维度页签上方 */}
+      <div style={{ background: 'white', border: '1px solid #E5E7EB', borderRadius: 8, padding: '4px 16px', marginBottom: 16 }}>
+        <DailySupervisionDimension filters={dailyChartFilters} options={dailyChartOptions} />
       </div>
-
-      {dimension === 'duty' && <DutyDimension dateRange={dateRange} riskLevel={riskLevel} timeRange={timeRange} selectedKpi={selectedKpi} setSelectedKpi={setSelectedKpi} onNavigateToHazard={handleNavigateToHazard} onNavigateToState={handleNavigateToState} filterEntityType={filterEntityType} />}
-      {dimension === 'industry' && <IndustryDimension dateRange={dateRange} riskLevel={riskLevel} timeRange={timeRange} selectedKpi={selectedKpi} filterEntityType={filterEntityType} />}
-      {dimension === 'special' && <SpecialDimension dateRange={dateRange} riskLevel={riskLevel} timeRange={timeRange} selectedKpi={selectedKpi} onNavigateToHazard={handleNavigateToHazard} filterEntityType={filterEntityType} />}
-      {dimension === 'state' && (
-        <div>
-          {/* 责任主体分析 - 子 tab 切换 */}
-          <div style={{
-            display: 'flex',
-            gap: 0,
-            marginBottom: 16,
-            borderBottom: '2px solid #E5E7EB',
-            background: 'white',
-          }}>
-            {[
-              { key: 'enterprise', label: '企业看板' },
-              { key: 'park', label: '园区看板' },
-            ].map(sub => {
-              const isActive = stateSubTab === sub.key
-              return (
-                <button
-                  key={sub.key}
-                  onClick={() => setStateSubTab(sub.key as 'enterprise' | 'park')}
-                  style={{
-                    padding: '8px 18px',
-                    border: 'none',
-                    borderBottom: isActive ? '2px solid #4F46E5' : '2px solid transparent',
-                    marginBottom: -2,
-                    background: 'transparent',
-                    color: isActive ? '#4F46E5' : '#6B7280',
-                    cursor: 'pointer',
-                    fontSize: 13,
-                    fontWeight: isActive ? 700 : 500,
-                    transition: 'color 0.15s, border-color 0.15s',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {sub.label}
-                </button>
-              )
-            })}
-          </div>
-
-          {stateSubTab === 'enterprise' && <StateDimension dateRange={dateRange} riskLevel={riskLevel} timeRange={timeRange} filterEntityType={filterEntityType} placeCategory={filterPlaceCategory} navigateParams={{
-            teamName: searchParams.get('teamName') || undefined,
-            enterpriseName: searchParams.get('enterpriseName') || undefined,
-          }} />}
-
-          {stateSubTab === 'park' && <ParkDimension placeCategory={filterPlaceCategory} />}
-        </div>
-      )}
-      {dimension === 'hazard' && <HazardDimension
-        dateRange={dateRange}
-        riskLevel={searchParams.get('riskLevel') as any || riskLevel}
-        timeRange={timeRange}
-        selectedKpi={selectedKpi}
-        setSelectedKpi={setSelectedKpi}
-        filterEntityType={filterEntityType}
-        navigateParams={{
-          teamName: searchParams.get('teamName') || undefined,
-          enterpriseName: searchParams.get('enterpriseName') || undefined,
-          expertName: searchParams.get('expertName') || undefined,
-        }}
-      />}
-      {dimension === 'trend' && <TrendDimension
-        filterTeam={filterTeam}
-        filterExpert={filterExpert}
-        filterEnterprise={filterEnterprise}
-        filterIndustry={filterIndustry}
-        filterEntityType={filterEntityType}
-      />}
         </>
       )}
 
@@ -2206,6 +2255,7 @@ export function StationChiefV2Dashboard() {
         />
       )}
 
+      </div>
     </div>
   )
 }
