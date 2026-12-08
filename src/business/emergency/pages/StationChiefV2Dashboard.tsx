@@ -639,6 +639,20 @@ export function StationChiefV2Dashboard() {
   const [dutySubTab, setDutySubTab] = useState<'duty' | 'special'>('duty')
   const changeLogDefault = useMemo(() => [
     {
+      id: 48,
+      date: '2026-12-08',
+      location: '履职与任务分析 / 检查任务统计',
+      content: '任务统计表选项卡仅保留「周期性检查」，删除「全部」「专项检查」两个选项卡，默认展示周期性检查数据',
+      editing: false,
+    },
+    {
+      id: 47,
+      date: '2026-12-08',
+      location: '履职与任务分析 / 检查任务统计',
+      content: '统计指标卡上方新增一行备注：仅展示权限范围内数据',
+      editing: false,
+    },
+    {
       id: 46,
       date: '2026-12-08',
       location: '监管对象分析',
@@ -1661,7 +1675,11 @@ export function StationChiefV2Dashboard() {
           )}
 
           {dutySubTab === 'special' && (
-            <SpecialDimension dateRange={dateRange} riskLevels={riskLevels} timeRange={timeRange} selectedKpi={selectedKpi} onNavigateToHazard={handleNavigateToHazard} filterEntityType={filterEntityType} />
+            <>
+              {/* 数据权限备注：位于统计指标卡上方 */}
+              <div style={{ fontSize: 12, color: '#6B7280', marginBottom: 12 }}>仅展示权限范围内数据</div>
+              <SpecialDimension dateRange={dateRange} riskLevels={riskLevels} timeRange={timeRange} selectedKpi={selectedKpi} onNavigateToHazard={handleNavigateToHazard} filterEntityType={filterEntityType} />
+            </>
           )}
         </>
       ) : topPage === 'state' ? (

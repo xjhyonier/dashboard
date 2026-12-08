@@ -39,7 +39,7 @@ export function SpecialDimension({ dateRange, riskLevels, timeRange, selectedKpi
   const [hazards, setHazards] = useState<Hazard[]>([])
   const [enterprises, setEnterprises] = useState<Enterprise[]>([])
   const [loading, setLoading] = useState(true)
-  const [activeTab, setActiveTab] = useState<TaskTab>('全部')
+  const [activeTab, setActiveTab] = useState<TaskTab>('周期性检查')
   const [keyword, setKeyword] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
   const [selectedTask, setSelectedTask] = useState<Task | null>(null)
@@ -259,7 +259,7 @@ export function SpecialDimension({ dateRange, riskLevels, timeRange, selectedKpi
       {/* Tab + 搜索 */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
         <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-          {(['全部', '周期性检查', '专项检查'] as TaskTab[]).map(tab => {
+          {(['周期性检查'] as TaskTab[]).map(tab => {
             const count = tab === '全部' ? filteredTasks.length : filteredTasks.filter(t => t.type === tabTypeMap[tab]).length
             const isActive = activeTab === tab
             return (
